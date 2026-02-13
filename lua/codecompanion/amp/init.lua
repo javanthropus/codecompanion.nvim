@@ -50,7 +50,7 @@ end
 ---@field _active_prompt CodeCompanion.Amp.PromptBuilder|nil
 ---@field _last_user_message string|nil Last user message (for handoff context)
 ---@field _state {handle: table, stdout_buffer: string, tools: string[], generation: number, settings_file: string|nil}
----@field _handlers {on_handoff?: fun(old_id: string, new_id: string)}
+---@field _handlers {on_handoff?: fun(old_id: string, new_id: string, goal: string)}
 ---@field methods table
 local Connection = {}
 
@@ -564,10 +564,7 @@ function Connection:trigger_handoff()
       if self:connect_and_initialize() then
         -- Notify handlers of successful handoff
         if self._handlers.on_handoff then
-          self._handlers.on_handoff(old_session_id, new_thread_id)
-        end
-        if saved_prompt and saved_prompt.handlers.on_complete then
-          saved_prompt.handlers.on_complete("handoff")
+          self._handlers.on_handoff(old_session_id, new_thread_id, goal)
         end
       else
         if saved_prompt and saved_prompt.handlers.on_error then
@@ -752,6 +749,13 @@ function Connection:session_prompt(message)
   end
 
   return PromptBuilder.new(self, message)
+end
+
+---Create a prompt builder that listens for Amp's auto-processed response
+---without sending a new message on stdin.
+---@return CodeCompanion.Amp.PromptBuilder
+function Connection:session_listen()
+  return PromptBuilder.new(self, nil)
 end
 
 ---Register a handler for connection events

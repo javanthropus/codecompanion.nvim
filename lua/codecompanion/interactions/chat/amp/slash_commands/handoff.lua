@@ -69,12 +69,23 @@ function SlashCommand:execute()
           end
 
           Chat:clear()
+          Chat:update_metadata()
+
+          local handoff_info = threads_mod.read_handoff_info({ thread_id = new_thread_id })
+          if handoff_info then
+            local config = require("codecompanion.config")
+            local full_text = handoff_info.context
+            if handoff_info.goal ~= "" then
+              full_text = full_text .. "\n\n" .. handoff_info.goal
+            end
+            Chat:add_buf_message({ role = config.constants.USER_ROLE, content = full_text })
+          end
+
+          local amp_handler = require("codecompanion.interactions.chat.amp.handler")
+          local handler = amp_handler.new(Chat)
+          handler:listen_for_response()
 
           utils.notify("Handed off to new thread", vim.log.levels.INFO)
-
-          if Chat.update_metadata then
-            Chat:update_metadata()
-          end
 
           utils.fire("ChatAmpThreadHandoff", {
             old_thread_id = current_thread_id,

@@ -248,9 +248,22 @@ function AmpHandler:ensure_connection()
     })
 
     local chat = self.chat
-    self.chat.amp_connection:on("on_handoff", function(old_id, new_id)
+    self.chat.amp_connection:on("on_handoff", function(old_id, new_id, goal)
       chat:clear()
       chat:update_metadata()
+
+      local threads_mod = require("codecompanion.amp.threads")
+      local handoff_info = threads_mod.read_handoff_info({ thread_id = new_id })
+      if handoff_info then
+        local full_text = handoff_info.context
+        if handoff_info.goal ~= "" then
+          full_text = full_text .. "\n\n" .. handoff_info.goal
+        end
+        chat:add_buf_message({ role = config.constants.USER_ROLE, content = full_text })
+      end
+
+      local handler = AmpHandler.new(chat)
+      handler:listen_for_response()
     end)
 
     local connected = self.chat.amp_connection:connect_and_initialize()
@@ -287,12 +300,11 @@ local function last_user_message(messages)
   return nil
 end
 
----Create and configure the prompt request with all handlers
----@param payload table
----@return table Request object
-function AmpHandler:create_and_send_prompt(payload)
-  return self.chat.amp_connection
-    :session_prompt(last_user_message(payload.messages))
+---Attach all response handlers to a prompt builder
+---@param builder CodeCompanion.Amp.PromptBuilder
+---@return CodeCompanion.Amp.PromptBuilder
+function AmpHandler:attach_handlers(builder)
+  return builder
     :on_message_chunk(function(content)
       self:handle_message_chunk(content)
     end)
@@ -315,7 +327,21 @@ function AmpHandler:create_and_send_prompt(payload)
       self:handle_error(error)
     end)
     :with_options({ bufnr = self.chat.bufnr, interaction = "chat" })
-    :send()
+end
+
+---Create and configure the prompt request with all handlers
+---@param payload table
+---@return table Request object
+function AmpHandler:create_and_send_prompt(payload)
+  return self:attach_handlers(self.chat.amp_connection:session_prompt(last_user_message(payload.messages))):send()
+end
+
+---Listen for Amp's auto-processed response (e.g., handoff thread first message)
+---without sending a new message on stdin.
+---@return table Request object
+function AmpHandler:listen_for_response()
+  vim.cmd("stopinsert")
+  return self:attach_handlers(self.chat.amp_connection:session_listen()):listen()
 end
 
 ---Handle incoming message chunks

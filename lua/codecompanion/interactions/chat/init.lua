@@ -1630,7 +1630,9 @@ function Chat:clear(opts)
   self.header_line = 1
   self.messages = {}
   self.context_items = {}
+  self._last_role = config.constants.USER_ROLE
 
+  self.builder = require("codecompanion.interactions.chat.ui.builder").new({ chat = self })
   self.tool_registry:clear()
 
   if opts.restore_thread_id then

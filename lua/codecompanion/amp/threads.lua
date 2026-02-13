@@ -409,6 +409,96 @@ function M.handoff(args)
   end
 end
 
+---Read the handoff information from a child thread's JSON file.
+---Returns the handoff context (parent thread reference + bullet summary) and
+---the goal text as separate strings.  Returns nil when the thread is not a
+---handoff child or its JSON file cannot be read.
+---@param args { thread_id: string }
+---@return { context: string, goal: string, parent_thread_id: string }|nil
+function M.read_handoff_info(args)
+  local dir = amp_threads_dir()
+  local path = dir .. "/" .. args.thread_id .. ".json"
+
+  local stat = uv.fs_stat(path)
+  if not stat or stat.type ~= "file" then
+    return nil
+  end
+
+  local fd = uv.fs_open(path, "r", 438)
+  if not fd then
+    return nil
+  end
+  local data = uv.fs_read(fd, stat.size, 0)
+  uv.fs_close(fd)
+  if not data then
+    return nil
+  end
+
+  local ok, obj = pcall(vim.json.decode, data)
+  if not ok or type(obj) ~= "table" then
+    return nil
+  end
+
+  -- Find the child handoff relationship
+  local child_rel = nil
+  for _, rel in ipairs(type(obj.relationships) == "table" and obj.relationships or {}) do
+    if rel.type == "handoff" and rel.role == "child" then
+      child_rel = rel
+      break
+    end
+  end
+  if not child_rel then
+    return nil
+  end
+
+  -- Extract the first user message text
+  local raw_messages = obj.messages
+  if type(raw_messages) ~= "table" or #raw_messages == 0 then
+    return nil
+  end
+
+  local first_msg = raw_messages[1]
+  if first_msg.role ~= "user" then
+    return nil
+  end
+
+  local full_text = nil
+  local content = first_msg.content
+  if type(content) == "table" then
+    for _, block in ipairs(content) do
+      if type(block) == "table" and block.type == "text" and type(block.text) == "string" then
+        full_text = block.text
+        break
+      end
+    end
+  elseif type(content) == "string" then
+    full_text = content
+  end
+
+  if not full_text then
+    return nil
+  end
+
+  -- The goal (relationship comment) is the last paragraph.
+  -- Split the text to separate context from goal.
+  local goal = child_rel.comment or ""
+  local context_text = full_text
+
+  if goal ~= "" then
+    -- Find the goal at the end and remove it
+    local goal_start = full_text:find(goal, 1, true)
+    if goal_start then
+      context_text = vim.trim(full_text:sub(1, goal_start - 1))
+    end
+  end
+
+  return {
+    context = context_text,
+    goal = goal,
+    parent_thread_id = child_rel.threadID,
+  }
+end
+
 ---Build a map from toolUseID to tool_result run data across all messages.
 ---@param raw_messages table[] The raw messages array from the thread JSON
 ---@return table<string, table> Map of tool_use id → { status, result, error }

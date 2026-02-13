@@ -137,6 +137,34 @@ function PromptBuilder:_fire_streaming()
   end
 end
 
+---Listen for a response from Amp without sending a message.
+---Used when Amp auto-processes an existing message (e.g., handoff thread).
+---@return table Request object with cancel method
+function PromptBuilder:listen()
+  self.connection._active_prompt = self
+  self._streaming_started = false
+
+  if not vim.tbl_isempty(self.options) then
+    self.options.id = math.random(10000000)
+    self.options.adapter = {
+      name = self.connection.adapter.name,
+      formatted_name = self.connection.adapter.formatted_name,
+      type = self.connection.adapter.type,
+      model = nil,
+    }
+
+    if not self.options.silent then
+      utils.fire("RequestStarted", self.options)
+    end
+  end
+
+  return {
+    cancel = function()
+      self:cancel()
+    end,
+  }
+end
+
 ---Send the prompt to Amp
 ---@return table Request object with cancel method
 function PromptBuilder:send()
