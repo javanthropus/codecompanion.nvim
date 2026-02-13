@@ -9,12 +9,14 @@
 --]]
 
 local log = require("codecompanion.utils.log")
+local utils = require("codecompanion.utils")
 
 ---@class CodeCompanion.Amp.PromptBuilder
 ---@field connection CodeCompanion.Amp.Connection
 ---@field message table A single user message ({role, content})
 ---@field handlers table
 ---@field options table
+---@field _streaming_started boolean
 local PromptBuilder = {}
 
 ---Create a new PromptBuilder
@@ -124,10 +126,37 @@ function PromptBuilder:build_prompt()
   }
 end
 
+---Fire the RequestStreaming event on the first chunk of output
+function PromptBuilder:_fire_streaming()
+  if self._streaming_started then
+    return
+  end
+  self._streaming_started = true
+  if not vim.tbl_isempty(self.options) and not self.options.silent then
+    utils.fire("RequestStreaming", self.options)
+  end
+end
+
 ---Send the prompt to Amp
 ---@return table Request object with cancel method
 function PromptBuilder:send()
   self.connection._active_prompt = self
+  self._streaming_started = false
+
+  -- Set up request options for events
+  if not vim.tbl_isempty(self.options) then
+    self.options.id = math.random(10000000)
+    self.options.adapter = {
+      name = self.connection.adapter.name,
+      formatted_name = self.connection.adapter.formatted_name,
+      type = self.connection.adapter.type,
+      model = nil,
+    }
+
+    if not self.options.silent then
+      utils.fire("RequestStarted", self.options)
+    end
+  end
 
   local prompt = self:build_prompt()
   local json = self.connection.methods.encode(prompt)
@@ -139,6 +168,10 @@ function PromptBuilder:send()
     self.connection._active_prompt = nil
     if self.handlers.on_error then
       self.handlers.on_error("Failed to send prompt to Amp - connection may be closed")
+    end
+    if not vim.tbl_isempty(self.options) and not self.options.silent then
+      self.options.status = "error"
+      utils.fire("RequestFinished", self.options)
     end
     return {
       cancel = function() end,
@@ -158,6 +191,10 @@ function PromptBuilder:cancel()
     self.connection._active_prompt = nil
     if self.handlers.on_complete then
       self.handlers.on_complete("canceled")
+    end
+    if not vim.tbl_isempty(self.options) and not self.options.silent then
+      self.options.status = "cancelled"
+      utils.fire("RequestFinished", self.options)
     end
   end
 end

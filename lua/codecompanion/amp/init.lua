@@ -107,6 +107,27 @@ local function create_session_settings()
   end
 
   local permissions = settings["amp.permissions"] or {}
+
+  local safe_tools = {
+    "Read",
+    "Grep",
+    "glob",
+    "finder",
+    "web_search",
+    "read_web_page",
+    "librarian",
+    "oracle",
+    "find_thread",
+    "read_thread",
+    "look_at",
+    "mermaid",
+    "skill",
+    "handoff",
+  }
+  for _, tool in ipairs(safe_tools) do
+    table.insert(permissions, { tool = tool, action = "allow" })
+  end
+
   table.insert(permissions, {
     tool = "*",
     action = "delegate",
@@ -434,14 +455,17 @@ function Connection:handle_assistant_message(message)
   if content then
     for _, block in ipairs(content) do
       if block.type == "text" then
+        self._active_prompt:_fire_streaming()
         if self._active_prompt.handlers.on_message_chunk then
           self._active_prompt.handlers.on_message_chunk(block.text)
         end
       elseif block.type == "thinking" then
+        self._active_prompt:_fire_streaming()
         if self._active_prompt.handlers.on_thought_chunk then
           self._active_prompt.handlers.on_thought_chunk(block.thinking)
         end
       elseif block.type == "tool_use" then
+        self._active_prompt:_fire_streaming()
         if self._active_prompt.handlers.on_tool_call then
           self._active_prompt.handlers.on_tool_call({
             toolCallId = block.id,
@@ -480,6 +504,7 @@ function Connection:handle_assistant_message(message)
     if self._active_prompt.handlers.on_complete then
       self._active_prompt.handlers.on_complete(stop_reason)
     end
+    self:_fire_request_finished("success")
     self._active_prompt = nil
   elseif stop_reason == "max_tokens" then
     log:warn("[amp::handle_assistant_message] Context limit reached (stop_reason=%s)", stop_reason)
@@ -510,6 +535,7 @@ function Connection:trigger_handoff()
 
   -- Save the active prompt handlers for after reconnection
   local saved_prompt = self._active_prompt
+  self:_fire_request_finished("success")
   self._active_prompt = nil
 
   -- Perform handoff asynchronously
@@ -586,6 +612,18 @@ function Connection:handle_user_message(message)
   end
 end
 
+---Fire the RequestFinished event for the active prompt
+---@param status string
+function Connection:_fire_request_finished(status)
+  if self._active_prompt then
+    local opts = self._active_prompt.options
+    if opts and not vim.tbl_isempty(opts) and not opts.silent then
+      opts.status = status
+      require("codecompanion.utils").fire("RequestFinished", opts)
+    end
+  end
+end
+
 ---Handle result message from Amp
 ---@param message table
 function Connection:handle_result(message)
@@ -600,10 +638,12 @@ function Connection:handle_result(message)
     if self._active_prompt.handlers.on_error then
       self._active_prompt.handlers.on_error(message.error or "Unknown error")
     end
+    self:_fire_request_finished("error")
   else
     if self._active_prompt.handlers.on_complete then
       self._active_prompt.handlers.on_complete(message.subtype)
     end
+    self:_fire_request_finished("success")
   end
 
   self._active_prompt = nil
@@ -634,10 +674,12 @@ function Connection:handle_process_exit(code, signal)
       pcall(function()
         self._active_prompt.handlers.on_error("Amp process exited with code " .. code)
       end)
+      self:_fire_request_finished("error")
     elseif self._active_prompt.handlers.on_complete then
       pcall(function()
         self._active_prompt.handlers.on_complete("canceled")
       end)
+      self:_fire_request_finished("cancelled")
     end
     self._active_prompt = nil
   end
