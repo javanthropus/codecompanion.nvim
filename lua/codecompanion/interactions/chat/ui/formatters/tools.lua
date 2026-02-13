@@ -69,8 +69,8 @@ function Tools:format(message, opts, state)
   end
 
   -- If there's a status being passed then we know it's an ACP tool and we can
-  -- prevent any folds from being created
-  if not config.interactions.chat.tools.opts.folds.enabled or opts.status then
+  -- prevent any folds from being created. Amp tools also skip folds via no_fold.
+  if not config.interactions.chat.tools.opts.folds.enabled or opts.status or opts.no_fold then
     return lines, nil
   end
 

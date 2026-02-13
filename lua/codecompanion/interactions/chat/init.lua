@@ -171,7 +171,7 @@ local function sync_all_buffer_content(chat)
 end
 
 ---Get the appropriate client for the adapter type
----@param adapter CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter
+---@param adapter CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter
 ---@return table
 local function get_client(adapter)
   if adapter.type == "acp" then
@@ -500,6 +500,14 @@ function Chat.new(args)
         self.adapter.commands.selected = self.adapter.commands[args.acp_command]
       end
       helpers.create_acp_connection(self)
+    end)
+  elseif self.adapter.type == "amp" then
+    -- Initialize Amp connection early to register slash commands and extensions
+    vim.schedule(function()
+      if args.amp_command then
+        self.adapter.commands.selected = self.adapter.commands[args.amp_command]
+      end
+      require("codecompanion.interactions.chat.amp.handler").create_connection(self)
     end)
   end
 
@@ -1090,6 +1098,14 @@ function Chat:_submit_acp(payload)
   self.current_request = acp_handler:submit(payload)
 end
 
+---Make a request to the LLM using the Amp client
+---@param payload table The payload to send to the LLM
+---@return nil
+function Chat:_submit_amp(payload)
+  local amp_handler = require("codecompanion.interactions.chat.amp.handler").new(self)
+  self.current_request = amp_handler:submit(payload)
+end
+
 ---Submit the chat buffer's contents to the LLM
 ---@param opts? table
 ---@return nil
@@ -1170,6 +1186,8 @@ function Chat:submit(opts)
     self:_submit_http(payload)
   elseif self.adapter.type == "acp" then
     self:_submit_acp(payload)
+  elseif self.adapter.type == "amp" then
+    self:_submit_amp(payload)
   end
 
   utils.fire("ChatSubmitted", { bufnr = self.bufnr, id = self.id, type = self.adapter.type })
@@ -1512,6 +1530,8 @@ function Chat:close()
   end
   if self.adapter.type == "acp" and self.acp_connection then
     self.acp_connection:disconnect()
+  elseif self.adapter.type == "amp" and self.amp_connection then
+    self.amp_connection:disconnect()
   end
 
   self = nil
@@ -1601,8 +1621,11 @@ function Chat:get_codeblock()
 end
 
 ---Clear the chat buffer
+---@param opts? { restore_thread_id?: string }
 ---@return nil
-function Chat:clear()
+function Chat:clear(opts)
+  opts = opts or {}
+
   self.cycle = 1
   self.header_line = 1
   self.messages = {}
@@ -1610,8 +1633,17 @@ function Chat:clear()
 
   self.tool_registry:clear()
 
-  log:trace("Clearing chat buffer")
-  self.ui:render(self.buffer_context, self.messages, self.opts):set_intro_msg(self.intro_message)
+  if opts.restore_thread_id then
+    log:trace("Restoring thread %s", opts.restore_thread_id)
+    self.ui:render(self.buffer_context, self.messages, self.opts)
+
+    local amp_handler = require("codecompanion.interactions.chat.amp.handler")
+    amp_handler.restore_thread(self, opts.restore_thread_id)
+  else
+    log:trace("Clearing chat buffer")
+    self.ui:render(self.buffer_context, self.messages, self.opts):set_intro_msg(self.intro_message)
+  end
+
   self:set_system_prompt()
   utils.fire("ChatCleared", { bufnr = self.bufnr, id = self.id })
 end

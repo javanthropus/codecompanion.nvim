@@ -1,0 +1,174 @@
+local h = require("tests.helpers")
+
+local new_set = MiniTest.new_set
+local T = new_set()
+
+local child = MiniTest.new_child_neovim()
+T = new_set({
+  hooks = {
+    pre_case = function()
+      h.child_start(child)
+      child.lua([[
+        h = require('tests.helpers')
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["threads"] = new_set()
+T["threads"]["format_relative_time_ms"] = new_set()
+
+T["threads"]["format_relative_time_ms"]["returns empty string for nil"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    return threads.format_relative_time_ms(nil)
+  ]])
+  h.eq("", result)
+end
+
+T["threads"]["format_relative_time_ms"]["formats seconds"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now_ms = os.time() * 1000
+    return threads.format_relative_time_ms(now_ms - 30000)
+  ]])
+  h.expect_match(result, "^%d+s$")
+end
+
+T["threads"]["format_relative_time_ms"]["formats minutes"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now_ms = os.time() * 1000
+    return threads.format_relative_time_ms(now_ms - 300000)
+  ]])
+  h.expect_match(result, "^%d+m$")
+end
+
+T["threads"]["format_relative_time_ms"]["formats hours"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now_ms = os.time() * 1000
+    return threads.format_relative_time_ms(now_ms - 7200000)
+  ]])
+  h.expect_match(result, "^%d+h$")
+end
+
+T["threads"]["format_relative_time_ms"]["formats days"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now_ms = os.time() * 1000
+    return threads.format_relative_time_ms(now_ms - 172800000)
+  ]])
+  h.expect_match(result, "^%d+d$")
+end
+
+T["threads"]["format_relative_time_ms"]["clamps future timestamps to 0s"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now_ms = os.time() * 1000
+    return threads.format_relative_time_ms(now_ms + 60000)
+  ]])
+  h.eq("0s", result)
+end
+
+T["threads"]["format_relative_time_ms"]["epoch timestamp not affected by timezone"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now = os.time()
+    local age_120s = threads.format_relative_time_ms((now - 120) * 1000)
+    return age_120s
+  ]])
+  h.eq("2m", result)
+end
+
+T["threads"]["flatten_thread_trees"] = new_set()
+
+T["threads"]["flatten_thread_trees"]["computes age at display time from _mtime"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now = os.time()
+
+    local thread = {
+      id = "T-test-001",
+      title = "Test thread",
+      age = "",
+      last_updated = "",
+      visibility = "",
+      messages = 5,
+      relationships = {},
+      _workspace_path = "/tmp",
+      _mtime = now - 120,
+      _created_ms = (now - 120) * 1000,
+    }
+
+    local roots = { { thread = thread, children = {} } }
+    local entries = threads.flatten_thread_trees({ roots = roots })
+    return {
+      display = entries[1].display,
+      has_age = entries[1].display:find("%d+m") ~= nil,
+    }
+  ]])
+
+  h.is_true(result.has_age)
+end
+
+T["threads"]["flatten_thread_trees"]["age reflects current time not cache time"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now = os.time()
+
+    local thread = {
+      id = "T-test-002",
+      title = "Cached thread",
+      age = "6h",
+      last_updated = "",
+      visibility = "",
+      messages = 3,
+      relationships = {},
+      _workspace_path = "/tmp",
+      _mtime = now - 45,
+      _created_ms = (now - 45) * 1000,
+    }
+
+    local roots = { { thread = thread, children = {} } }
+    local entries = threads.flatten_thread_trees({ roots = roots })
+
+    return {
+      display = entries[1].display,
+      shows_seconds = entries[1].display:find("%d+s") ~= nil,
+      shows_stale_hours = entries[1].display:find("6h") ~= nil,
+    }
+  ]])
+
+  h.is_true(result.shows_seconds)
+  h.is_false(result.shows_stale_hours)
+end
+
+T["threads"]["flatten_thread_trees"]["marks current thread with asterisk"] = function()
+  local result = child.lua([[
+    local threads = require("codecompanion.amp.threads")
+    local now = os.time()
+
+    local thread = {
+      id = "T-test-003",
+      title = "Current thread",
+      age = "",
+      last_updated = "",
+      visibility = "",
+      messages = 1,
+      relationships = {},
+      _workspace_path = "/tmp",
+      _mtime = now,
+      _created_ms = now * 1000,
+    }
+
+    local roots = { { thread = thread, children = {} } }
+    local entries = threads.flatten_thread_trees({ roots = roots, current_thread_id = "T-test-003" })
+    return entries[1].display:sub(1, 2) == "* "
+  ]])
+
+  h.is_true(result)
+end
+
+return T

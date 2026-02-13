@@ -18,6 +18,9 @@ local function adapter_type(adapter)
   -- Check by name (for tables like { name = "claude_code", model = "opus" })
   local name = type(adapter) == "string" and adapter or (type(adapter) == "table" and adapter.name)
   if name then
+    if config.adapters.amp and config.adapters.amp[name] then
+      return "amp"
+    end
     if config.adapters.acp and config.adapters.acp[name] then
       return "acp"
     end
@@ -33,9 +36,12 @@ end
 ---Factory method to resolve adapters
 ---@param adapter string|table
 ---@param opts? table
----@return CodeCompanion.ACPAdapter|CodeCompanion.HTTPAdapter
+---@return CodeCompanion.ACPAdapter|CodeCompanion.HTTPAdapter|CodeCompanion.AmpAdapter
 function M.resolve(adapter, opts)
-  if adapter_type(adapter) == "acp" then
+  local atype = adapter_type(adapter)
+  if atype == "amp" then
+    return require("codecompanion.adapters.amp").resolve(adapter, opts)
+  elseif atype == "acp" then
     return require("codecompanion.adapters.acp").resolve(adapter, opts)
   end
   return require("codecompanion.adapters.http").resolve(adapter, opts)
@@ -49,7 +55,10 @@ function M.resolved(adapter)
     return false
   end
 
-  if adapter_type(adapter) == "acp" then
+  local atype = adapter_type(adapter)
+  if atype == "amp" then
+    return require("codecompanion.adapters.amp").resolved(adapter)
+  elseif atype == "acp" then
     return require("codecompanion.adapters.acp").resolved(adapter)
   end
   return require("codecompanion.adapters.http").resolved(adapter)
@@ -58,9 +67,12 @@ end
 ---Factory method to extend the adapter
 ---@param adapter string|table
 ---@param opts? table
----@return CodeCompanion.ACPAdapter|CodeCompanion.HTTPAdapter
+---@return CodeCompanion.ACPAdapter|CodeCompanion.HTTPAdapter|CodeCompanion.AmpAdapter
 function M.extend(adapter, opts)
-  if adapter_type(adapter) == "acp" then
+  local atype = adapter_type(adapter)
+  if atype == "amp" then
+    return require("codecompanion.adapters.amp").extend(adapter, opts)
+  elseif atype == "acp" then
     return require("codecompanion.adapters.acp").extend(adapter, opts)
   end
   return require("codecompanion.adapters.http").extend(adapter, opts)
@@ -70,17 +82,24 @@ end
 ---@param adapter string|table
 ---@return table
 function M.make_safe(adapter)
-  if adapter_type(adapter) == "acp" then
+  local atype = adapter_type(adapter)
+  if atype == "amp" then
+    return require("codecompanion.adapters.amp").make_safe(adapter)
+  elseif atype == "acp" then
     return require("codecompanion.adapters.acp").make_safe(adapter)
   end
   return require("codecompanion.adapters.http").make_safe(adapter)
 end
 
 ---Backwards compatibility: expose HTTP methods directly at root level
----@param args { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter, acp_connection?: CodeCompanion.ACP.Connection, model?: string }
----@return CodeCompanion.HTTPAdapter
+---@param args { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter, acp_connection?: CodeCompanion.ACP.Connection, model?: string }
+---@return CodeCompanion.HTTPAdapter|CodeCompanion.AmpAdapter
 function M.set_model(args)
-  if adapter_type(args.adapter) == "acp" then
+  local atype = adapter_type(args.adapter)
+  if atype == "amp" then
+    -- Amp doesn't support model switching via the adapter
+    return args.adapter
+  elseif atype == "acp" then
     return require("codecompanion.adapters.acp").set_model(args)
   end
   return require("codecompanion.adapters.http").set_model(args)

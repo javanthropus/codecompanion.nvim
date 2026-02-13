@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""
+Delegate script for Amp permission decisions.
+
+Amp invokes this script when a tool call needs approval. It connects to
+the parent Neovim instance (via the $NVIM socket) and shows a confirmation
+dialog to the user.
+
+Environment variables set by Amp:
+  AGENT_TOOL_NAME  - Name of the tool being invoked (e.g. "Bash")
+  AMP_THREAD_ID    - Current thread ID
+  AGENT            - Always "amp"
+  NVIM             - Neovim server socket (set by vim.system automatically)
+
+Stdin:
+  JSON object with tool arguments (e.g. {"cmd": "git push origin main"})
+
+Exit codes:
+  0  - Allow the tool call
+  1  - Ask the operator (fallback to Amp's interactive prompt)
+  2+ - Reject the tool call (stderr is surfaced to the model)
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+
+def to_viml_string(s):
+    """Escape a string as a VimL double-quoted string literal."""
+    s = s.replace("\\", "\\\\")
+    s = s.replace('"', '\\"')
+    s = s.replace("\n", "\\n")
+    s = s.replace("\r", "\\r")
+    s = s.replace("\t", "\\t")
+    return '"' + s + '"'
+
+
+def main():
+    tool_name = os.environ.get("AGENT_TOOL_NAME", "")
+    nvim_socket = os.environ.get("NVIM", "")
+
+    if not nvim_socket:
+        sys.exit(1)
+
+    try:
+        payload = json.loads(sys.stdin.read())
+    except (json.JSONDecodeError, ValueError):
+        payload = {}
+
+    json_payload = json.dumps(
+        {"tool": tool_name, "args": payload}, separators=(",", ":")
+    )
+
+    expr = (
+        "luaeval("
+        + "\"require('codecompanion.amp.approvals').request(vim.json.decode(_A))\","
+        + to_viml_string(json_payload)
+        + ")"
+    )
+
+    try:
+        result = subprocess.run(
+            ["nvim", "--server", nvim_socket, "--remote-expr", expr],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        sys.exit(1)
+    except FileNotFoundError:
+        sys.exit(1)
+    except OSError:
+        sys.exit(1)
+
+    if result.returncode != 0:
+        sys.exit(1)
+
+    try:
+        exit_code = int(result.stdout.strip())
+    except (ValueError, TypeError):
+        sys.exit(1)
+
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

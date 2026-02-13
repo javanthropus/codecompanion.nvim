@@ -49,7 +49,12 @@ function M.display(token_str, ns_id, parser, start_row, bufnr)
   if header then
     local _, _, end_row, _ = header:range()
 
-    local virtual_text = { { token_str, "CodeCompanionChatTokens" } }
+    local virtual_text
+    if type(token_str) == "table" then
+      virtual_text = token_str
+    else
+      virtual_text = { { token_str, "CodeCompanionChatTokens" } }
+    end
 
     api.nvim_buf_set_extmark(bufnr, ns_id, end_row - 1, 0, {
       virt_text = virtual_text,
