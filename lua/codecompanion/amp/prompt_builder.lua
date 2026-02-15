@@ -142,6 +142,7 @@ end
 ---@return table Request object with cancel method
 function PromptBuilder:listen()
   self.connection._active_prompt = self
+  self.connection._state.finalized_generation = -1
   self._streaming_started = false
 
   if not vim.tbl_isempty(self.options) then
@@ -169,6 +170,7 @@ end
 ---@return table Request object with cancel method
 function PromptBuilder:send()
   self.connection._active_prompt = self
+  self.connection._state.finalized_generation = -1
   self._streaming_started = false
 
   -- Set up request options for events

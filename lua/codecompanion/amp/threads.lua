@@ -656,6 +656,86 @@ function M.read_display_messages(args)
   return display_messages, last_usage
 end
 
+---Resolve any blocked-on-user tool results in a thread by rewriting them
+---as error results. This allows Amp to resume the thread in stream-json
+---mode — the model will see the tool errored and retry it, going through
+---the delegate approval flow.
+---@param args { thread_id: string }
+---@return boolean modified True if the thread file was changed
+function M.resolve_blocked_tool_calls(args)
+  local dir = amp_threads_dir()
+  local path = dir .. "/" .. args.thread_id .. ".json"
+
+  local stat = uv.fs_stat(path)
+  if not stat or stat.type ~= "file" then
+    return false
+  end
+
+  local fd = uv.fs_open(path, "r", 438)
+  if not fd then
+    return false
+  end
+  local data = uv.fs_read(fd, stat.size, 0)
+  uv.fs_close(fd)
+  if not data then
+    return false
+  end
+
+  local ok, obj = pcall(vim.json.decode, data)
+  if not ok or type(obj) ~= "table" then
+    return false
+  end
+
+  local raw_messages = obj.messages
+  if type(raw_messages) ~= "table" then
+    return false
+  end
+
+  local modified = false
+  for _, msg in ipairs(raw_messages) do
+    if msg.role == "user" and type(msg.content) == "table" then
+      for _, block in ipairs(msg.content) do
+        if type(block) == "table" and block.type == "tool_result" then
+          local run = block.run
+          if type(run) == "table" and run.status == "blocked-on-user" then
+            block.content = "Tool execution was interrupted because the approval request timed out. Please retry."
+            block.is_error = true
+            block.run = {
+              status = "error",
+              error = { message = "Approval timed out" },
+            }
+            modified = true
+          end
+        end
+      end
+    end
+  end
+
+  if not modified then
+    return false
+  end
+
+  local encode_ok, encoded = pcall(vim.json.encode, obj)
+  if not encode_ok then
+    log:error("[amp::threads::resolve_blocked_tool_calls] Failed to encode modified thread")
+    return false
+  end
+
+  local wfd = uv.fs_open(path, "w", 438)
+  if not wfd then
+    log:error("[amp::threads::resolve_blocked_tool_calls] Failed to open thread file for writing")
+    return false
+  end
+  uv.fs_write(wfd, encoded)
+  uv.fs_close(wfd)
+
+  -- Invalidate any cached data for this path
+  _thread_cache[path] = nil
+
+  log:info("[amp::threads::resolve_blocked_tool_calls] Resolved blocked tool calls in thread %s", args.thread_id)
+  return true
+end
+
 ---Build command for continuing a thread
 ---@param thread_id string
 ---@param base_args string[] Base command arguments (e.g., {"--stream-json", "--stream-json-input"})

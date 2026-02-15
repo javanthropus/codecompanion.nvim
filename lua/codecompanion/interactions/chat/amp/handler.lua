@@ -228,7 +228,7 @@ end
 ---@param payload table The payload to send to the LLM
 ---@return table|nil Request object or nil on error
 function AmpHandler:submit(payload)
-  if not self:ensure_connection() then
+  if not self:ensure_connection({ sending = true }) then
     self.chat.status = "error"
     return self.chat:done(self.output)
   end
@@ -237,8 +237,11 @@ function AmpHandler:submit(payload)
 end
 
 ---Ensure Amp connection is established
+---@param opts? { sending?: boolean }
 ---@return boolean success
-function AmpHandler:ensure_connection()
+function AmpHandler:ensure_connection(opts)
+  opts = opts or {}
+
   if not self.chat.amp_connection then
     -- Register Amp-specific slash commands on first connection
     register_amp_extensions()
@@ -278,11 +281,21 @@ function AmpHandler:ensure_connection()
   -- Verify the connection is still alive (process may have died)
   if not self.chat.amp_connection:is_connected() then
     log:debug("[Amp::Handler] Connection lost, attempting to reconnect")
+    local resuming = self.chat.amp_connection.continue_thread_id ~= nil
     local reconnected = self.chat.amp_connection:connect_and_initialize()
     if not reconnected then
       return false
     end
     self.chat:update_metadata()
+
+    -- When resuming a thread that had blocked tool calls resolved, Amp
+    -- will auto-retry them.  Set up a listener so those messages are not
+    -- silently dropped.  Skip this when the caller is about to send a
+    -- prompt (opts.sending) — the send() call will register its own
+    -- active prompt and handle any auto-retry events that arrive first.
+    if resuming and not opts.sending and self.chat.amp_connection._state.resolved_blocked then
+      self:listen_for_response()
+    end
   end
 
   return true
@@ -341,12 +354,47 @@ end
 ---@return table Request object
 function AmpHandler:listen_for_response()
   vim.cmd("stopinsert")
+  self._listening = true
   return self:attach_handlers(self.chat.amp_connection:session_listen()):listen()
+end
+
+---When listening for an auto-response after restoring a thread, remove
+---the trailing user prompt area on the first piece of output so the chat
+---doesn't briefly show an editable prompt while the assistant is working.
+function AmpHandler:_clear_prompt_area_if_listening()
+  if not self._listening then
+    return
+  end
+  self._listening = false
+
+  local chat = self.chat
+  local bufnr = chat.bufnr
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+
+  -- The prompt area added by ready_chat_buffer consists of the user
+  -- role header (e.g. "## user") followed by an empty line. Walk
+  -- backwards from the end to find and remove them.
+  local user_header = require("codecompanion.config").constants.USER_ROLE
+  local remove_from = nil
+  for i = line_count, math.max(1, line_count - 4), -1 do
+    local line = vim.api.nvim_buf_get_lines(bufnr, i - 1, i, false)[1] or ""
+    if line:find(user_header, 1, true) then
+      remove_from = i
+      break
+    end
+  end
+
+  if remove_from then
+    chat.ui:unlock_buf()
+    vim.api.nvim_buf_set_lines(bufnr, remove_from - 1, line_count, false, {})
+    chat.ui:lock_buf()
+  end
 end
 
 ---Handle incoming message chunks
 ---@param content string
 function AmpHandler:handle_message_chunk(content)
+  self:_clear_prompt_area_if_listening()
   table.insert(self.output, content)
   self.chat:add_buf_message(
     { role = require("codecompanion.config").constants.LLM_ROLE, content = content },
@@ -357,6 +405,7 @@ end
 ---Handle incoming thought chunks
 ---@param content string
 function AmpHandler:handle_thought_chunk(content)
+  self:_clear_prompt_area_if_listening()
   table.insert(self.reasoning, content)
   self.chat:add_buf_message(
     { role = require("codecompanion.config").constants.LLM_ROLE, content = content },
@@ -889,8 +938,7 @@ function AmpHandler:process_tool_call(tool_call)
       self.chat.ui:lock_buf()
 
       if status ~= "completed" and status ~= "error" then
-        local anchor_id =
-          vim.api.nvim_buf_set_extmark(bufnr, NS_TOOL_ANCHORS, anchor_row, 0, { right_gravity = true })
+        local anchor_id = vim.api.nvim_buf_set_extmark(bufnr, NS_TOOL_ANCHORS, anchor_row, 0, { right_gravity = true })
         AmpHandlerUI[bufnr][id] = { anchor_id = anchor_id, icon_id = icon_id, content_lines = inserted }
       end
     end
@@ -914,8 +962,7 @@ function AmpHandler:process_tool_call(tool_call)
     if status == "completed" or status == "error" then
       Icons.apply(bufnr, anchor_row, status, { virt_text_pos = "inline", priority = 120 })
     else
-      local anchor_id =
-        vim.api.nvim_buf_set_extmark(bufnr, NS_TOOL_ANCHORS, anchor_row, 0, { right_gravity = true })
+      local anchor_id = vim.api.nvim_buf_set_extmark(bufnr, NS_TOOL_ANCHORS, anchor_row, 0, { right_gravity = true })
       local icon_id = Icons.apply(bufnr, anchor_row, status, { virt_text_pos = "inline", priority = 120 })
       AmpHandlerUI[bufnr][id] = { anchor_id = anchor_id, icon_id = icon_id }
     end
@@ -925,6 +972,7 @@ end
 ---Handle tool call notifications
 ---@param tool_call table
 function AmpHandler:handle_tool_call(tool_call)
+  self:_clear_prompt_area_if_listening()
   return self:process_tool_call(tool_call)
 end
 

@@ -68,6 +68,15 @@ local function show_thread_picker(threads, current_thread_id, Chat)
 
       Chat:clear({ restore_thread_id = selected.id })
 
+      -- If blocked tool calls were resolved, Amp will auto-retry them.
+      -- Listen for the response and lock the buffer while waiting.
+      if Chat.amp_connection._state.resolved_blocked then
+        local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
+        local handler = AmpHandler.new(Chat)
+        handler:listen_for_response()
+        Chat.ui:lock_buf()
+      end
+
       utils.notify("Switched to thread: " .. selected.title:sub(1, 40), vim.log.levels.INFO)
 
       if Chat.update_metadata then

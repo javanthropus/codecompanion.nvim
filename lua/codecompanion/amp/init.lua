@@ -49,7 +49,7 @@ end
 ---@field _initialized boolean
 ---@field _active_prompt CodeCompanion.Amp.PromptBuilder|nil
 ---@field _last_user_message string|nil Last user message (for handoff context)
----@field _state {handle: table, stdout_buffer: string, tools: string[], generation: number, settings_file: string|nil}
+---@field _state {handle: table, stdout_buffer: string, tools: string[], generation: number, settings_file: string|nil, finalized_generation: number}
 ---@field _handlers {on_handoff?: fun(old_id: string, new_id: string, goal: string)}
 ---@field methods table
 local Connection = {}
@@ -184,7 +184,7 @@ function Connection.new(args)
     methods = transform_static_methods(args.opts),
     _initialized = false,
     _last_user_message = nil,
-    _state = { handle = nil, stdout_buffer = "", tools = {}, generation = 0 },
+    _state = { handle = nil, stdout_buffer = "", tools = {}, generation = 0, finalized_generation = -1 },
     _handlers = {},
   }, { __index = Connection })
 
@@ -281,6 +281,12 @@ function Connection:start_amp_process()
         "[amp::start_amp_process] Approval script not found; Bash commands requiring permission will be rejected"
       )
     end
+  end
+
+  -- Resolve any blocked-on-user tool calls before continuing a thread
+  self._state.resolved_blocked = false
+  if self.continue_thread_id then
+    self._state.resolved_blocked = threads.resolve_blocked_tool_calls({ thread_id = self.continue_thread_id })
   end
 
   log:debug("[amp::start_amp_process] Starting Amp with command: %s", vim.inspect(cmd))
@@ -621,6 +627,41 @@ function Connection:_fire_request_finished(status)
   end
 end
 
+---Finalize the active prompt exactly once per generation.
+---
+---Both handle_result and handle_process_exit may fire for the same prompt
+---(their vim.schedule ordering is non-deterministic when callbacks queue up
+---behind a blocking vim.fn.confirm).  This method ensures the prompt's
+---on_error / on_complete handler fires at most once.
+---@param args { status: string, message?: string, request_status: string }
+---@return boolean finalized True if this call actually finalized (first caller wins)
+function Connection:_finalize_prompt(args)
+  local gen = self._state.generation
+  if self._state.finalized_generation == gen then
+    return false
+  end
+  self._state.finalized_generation = gen
+
+  local prompt = self._active_prompt
+  if not prompt then
+    return false
+  end
+
+  if args.status == "error" then
+    if prompt.handlers.on_error then
+      pcall(prompt.handlers.on_error, args.message or "Unknown error")
+    end
+  else
+    if prompt.handlers.on_complete then
+      pcall(prompt.handlers.on_complete, args.message)
+    end
+  end
+
+  self:_fire_request_finished(args.request_status)
+  self._active_prompt = nil
+  return true
+end
+
 ---Handle result message from Amp
 ---@param message table
 function Connection:handle_result(message)
@@ -632,18 +673,18 @@ function Connection:handle_result(message)
   end
 
   if message.is_error then
-    if self._active_prompt.handlers.on_error then
-      self._active_prompt.handlers.on_error(message.error or "Unknown error")
-    end
-    self:_fire_request_finished("error")
+    self:_finalize_prompt({ status = "error", message = message.error or "Unknown error", request_status = "error" })
   else
-    if self._active_prompt.handlers.on_complete then
-      self._active_prompt.handlers.on_complete(message.subtype)
-    end
-    self:_fire_request_finished("success")
+    self:_finalize_prompt({ status = "complete", message = message.subtype, request_status = "success" })
   end
+end
 
-  self._active_prompt = nil
+---Preserve the current session_id as continue_thread_id so that a subsequent
+---connect_and_initialize resumes the same thread instead of starting a new one.
+function Connection:_preserve_thread_for_resume()
+  if self.session_id and not self.continue_thread_id then
+    self.continue_thread_id = self.session_id
+  end
 end
 
 ---Handle process exit
@@ -658,6 +699,8 @@ function Connection:handle_process_exit(code, signal)
     self.adapter_modified.handlers.on_exit(self.adapter_modified, code)
   end
 
+  self:_preserve_thread_for_resume()
+
   self._initialized = false
   self.session_id = nil
   self._state.handle = nil
@@ -665,20 +708,14 @@ function Connection:handle_process_exit(code, signal)
   cleanup_settings_file(self._state.settings_file)
   self._state.settings_file = nil
 
-  -- If there's an active prompt, notify it of the error
-  if self._active_prompt then
-    if code ~= 0 and self._active_prompt.handlers.on_error then
-      pcall(function()
-        self._active_prompt.handlers.on_error("Amp process exited with code " .. code)
-      end)
-      self:_fire_request_finished("error")
-    elseif self._active_prompt.handlers.on_complete then
-      pcall(function()
-        self._active_prompt.handlers.on_complete("canceled")
-      end)
-      self:_fire_request_finished("cancelled")
-    end
-    self._active_prompt = nil
+  if code ~= 0 then
+    self:_finalize_prompt({
+      status = "error",
+      message = "Amp process exited with code " .. code,
+      request_status = "error",
+    })
+  else
+    self:_finalize_prompt({ status = "complete", message = "canceled", request_status = "cancelled" })
   end
 end
 
@@ -709,6 +746,7 @@ function Connection:disconnect()
 
   local handle = self._state.handle
   if not handle then
+    self:_preserve_thread_for_resume()
     self._initialized = false
     self.session_id = nil
     return
@@ -724,6 +762,7 @@ function Connection:disconnect()
   end)
 
   self._state.handle = nil
+  self:_preserve_thread_for_resume()
   self._initialized = false
   self.session_id = nil
 
@@ -797,7 +836,7 @@ end
 ---Get the current thread ID
 ---@return string|nil
 function Connection:get_thread_id()
-  return self.session_id
+  return self.session_id or self.continue_thread_id
 end
 
 return Connection
