@@ -1196,6 +1196,135 @@ T["AmpHandler"]["tool display"]["no status extmark on multiline tool body"] = fu
   h.is_true(result.has_diff_content)
 end
 
+T["AmpHandler"]["tool display"]["icon extmark is updated in-place across tool updates"] = function()
+  local result = child.lua([[
+    local chat = h.setup_chat_buffer({
+      adapters = {
+        amp = {
+          test_amp = {
+            name = "test_amp",
+            type = "amp",
+            roles = { llm = "assistant", user = "user" },
+            commands = { default = { "echo" } },
+            handlers = {
+              setup = function() return true end,
+              form_messages = function(a, m) return m end,
+            },
+          },
+        },
+      },
+    }, {
+      name = "test_amp",
+      config = {
+        name = "test_amp",
+        type = "amp",
+        roles = { llm = "assistant", user = "user" },
+        commands = { default = { "echo" } },
+        handlers = {
+          setup = function() return true end,
+          form_messages = function(a, m) return m end,
+        },
+      },
+    })
+
+    local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
+    local handler = AmpHandler.new(chat)
+
+    chat.add_buf_message = function(self, data, opts)
+      vim.bo[chat.bufnr].modifiable = true
+      local line_count = vim.api.nvim_buf_line_count(chat.bufnr)
+      vim.api.nvim_buf_set_lines(chat.bufnr, line_count, line_count, false, { data.content or "" })
+      vim.bo[chat.bufnr].modifiable = false
+      return line_count + 1
+    end
+
+    -- Initial tool call creates the extmark
+    handler:handle_tool_call({
+      toolCallId = "toolu_read_reuse",
+      name = "Read",
+      input = { path = "/tmp/file.txt" },
+      status = "in_progress",
+    })
+
+    local ns_icons = vim.api.nvim_create_namespace("CodeCompanion-tool_icons")
+    local extmarks_after_call = vim.api.nvim_buf_get_extmarks(chat.bufnr, ns_icons, 0, -1, {})
+    local initial_id = extmarks_after_call[1] and extmarks_after_call[1][1]
+
+    -- Update the tool call (still in progress) — should reuse the same extmark id
+    handler:handle_tool_update({
+      toolCallId = "toolu_read_reuse",
+      content = "file contents here",
+      status = "in_progress",
+    })
+
+    local extmarks_after_update = vim.api.nvim_buf_get_extmarks(chat.bufnr, ns_icons, 0, -1, {})
+    local updated_id = extmarks_after_update[1] and extmarks_after_update[1][1]
+
+    return {
+      initial_id = initial_id,
+      updated_id = updated_id,
+      ids_match = initial_id == updated_id,
+      total_extmarks_after_update = #extmarks_after_update,
+    }
+  ]])
+
+  h.is_true(result.initial_id ~= nil)
+  h.is_true(result.ids_match)
+  h.eq(1, result.total_extmarks_after_update)
+end
+
+T["AmpHandler"]["tool display"]["Icons.apply updates extmark in-place when id is provided"] = function()
+  local result = child.lua([[
+    local Icons = require("codecompanion.interactions.chat.ui.icons")
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "line 1", "line 2" })
+
+    -- Create an initial extmark
+    local id1 = Icons.apply(bufnr, 0, "in_progress", { virt_text_pos = "inline", priority = 120 })
+
+    -- Update the same extmark by passing its id
+    local id2 = Icons.apply(bufnr, 0, "completed", { virt_text_pos = "inline", priority = 120, id = id1 })
+
+    local ns_icons = vim.api.nvim_create_namespace("CodeCompanion-tool_icons")
+    local all_extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_icons, 0, -1, { details = true })
+
+    return {
+      id1 = id1,
+      id2 = id2,
+      ids_match = id1 == id2,
+      total_extmarks = #all_extmarks,
+      final_hl = all_extmarks[1] and all_extmarks[1][4] and all_extmarks[1][4].virt_text[1][2],
+    }
+  ]])
+
+  h.is_true(result.id1 ~= nil)
+  h.is_true(result.ids_match)
+  h.eq(1, result.total_extmarks)
+  h.eq("CodeCompanionChatToolSuccessIcon", result.final_hl)
+end
+
+T["AmpHandler"]["tool display"]["Icons.apply creates new extmark when no id is provided"] = function()
+  local result = child.lua([[
+    local Icons = require("codecompanion.interactions.chat.ui.icons")
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "line 1", "line 2" })
+
+    local id1 = Icons.apply(bufnr, 0, "in_progress", { virt_text_pos = "inline", priority = 120 })
+    local id2 = Icons.apply(bufnr, 0, "completed", { virt_text_pos = "inline", priority = 120 })
+
+    local ns_icons = vim.api.nvim_create_namespace("CodeCompanion-tool_icons")
+    local all_extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_icons, 0, -1, {})
+
+    return {
+      ids_differ = id1 ~= id2,
+      total_extmarks = #all_extmarks,
+    }
+  ]])
+
+  h.is_true(result.ids_differ)
+  h.eq(2, result.total_extmarks)
+end
+
 T["AmpHandler"]["tool display"]["concurrent tools have exactly one icon extmark each"] = function()
   local result = child.lua([[
     local chat = h.setup_chat_buffer({

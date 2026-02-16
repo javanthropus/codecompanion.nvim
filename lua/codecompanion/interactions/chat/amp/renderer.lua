@@ -116,11 +116,8 @@ end
 ---@return number|nil icon_id The new icon extmark id
 local function update_summary_line(args)
   pcall(vim.api.nvim_buf_set_lines, args.bufnr, args.row, args.row + 1, false, { args.text })
-  if args.icon_id then
-    pcall(vim.api.nvim_buf_del_extmark, args.bufnr, NS_TOOL_ICONS, args.icon_id)
-  end
   local Icons = require("codecompanion.interactions.chat.ui.icons")
-  return Icons.apply(args.bufnr, args.row, args.status, { virt_text_pos = "inline", priority = 120 })
+  return Icons.apply(args.bufnr, args.row, args.status, { virt_text_pos = "inline", priority = 120, id = args.icon_id })
 end
 
 ---Detect fenced code blocks (opening/closing ```` pairs) in a list of lines.

@@ -44,11 +44,16 @@ function Icons.apply(bufnr, line, status, opts)
     return
   end
 
-  return api.nvim_buf_set_extmark(bufnr, CONSTANTS.NS_TOOL_ICONS, line, 0, {
+  local extmark_opts = {
     virt_text = { { config_entry.icon, config_entry.hl_group } },
     virt_text_pos = opts.virt_text_pos,
     priority = opts.priority,
-  })
+  }
+  if opts.id then
+    extmark_opts.id = opts.id
+  end
+
+  return api.nvim_buf_set_extmark(bufnr, CONSTANTS.NS_TOOL_ICONS, line, 0, extmark_opts)
 end
 
 ---Clear a specific tool icon from buffer
