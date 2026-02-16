@@ -8,7 +8,6 @@
 ===============================================================================
 --]]
 
-local log = require("codecompanion.utils.log")
 local utils = require("codecompanion.utils")
 
 ---@class CodeCompanion.SlashCommand.ThreadNew: CodeCompanion.SlashCommand

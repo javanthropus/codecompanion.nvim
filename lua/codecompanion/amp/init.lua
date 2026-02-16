@@ -281,8 +281,6 @@ end
 function Connection:switch_thread(thread_id, callback)
   log:info("[amp::switch_thread] Switching to thread %s", thread_id)
 
-  local old_session_id = self.session_id
-
   -- Disconnect current process
   self:disconnect()
 

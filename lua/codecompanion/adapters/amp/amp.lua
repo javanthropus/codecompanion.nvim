@@ -64,37 +64,6 @@ return {
     end,
 
     ---@param _ CodeCompanion.AmpAdapter
-    ---@param messages table
-    ---@param _ table
-    ---@return table
-    form_messages = function(_, messages, _)
-      local formed = {}
-
-      for _, msg in ipairs(messages) do
-        local role = msg.role
-        if role == "llm" or role == "assistant" then
-          role = "assistant"
-        elseif role == "user" then
-          role = "user"
-        elseif role == "system" then
-          role = "system"
-        end
-
-        local content = msg.content
-        if type(content) == "string" then
-          content = { { type = "text", text = content } }
-        end
-
-        table.insert(formed, {
-          role = role,
-          content = content,
-        })
-      end
-
-      return formed
-    end,
-
-    ---@param _ CodeCompanion.AmpAdapter
     ---@param code number
     ---@return nil
     on_exit = function(_, code)
