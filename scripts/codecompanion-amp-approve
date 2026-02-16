@@ -42,7 +42,7 @@ def main():
     nvim_socket = os.environ.get("NVIM", "")
 
     if not nvim_socket:
-        sys.exit(1)
+        sys.exit(2)
 
     try:
         payload = json.loads(sys.stdin.read())
@@ -68,7 +68,7 @@ def main():
             timeout=300,
         )
     except subprocess.TimeoutExpired:
-        sys.exit(1)
+        sys.exit(2)
     except FileNotFoundError:
         sys.exit(1)
     except OSError:

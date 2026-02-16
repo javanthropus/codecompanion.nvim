@@ -69,7 +69,10 @@ function SlashCommand:execute()
         -- Switch to the new thread
         Chat.amp_connection:switch_thread(new_thread_id, function(success, switch_err)
           if not success then
-            return utils.notify("Handoff created but failed to switch: " .. (switch_err or "Unknown error"), vim.log.levels.ERROR)
+            return utils.notify(
+              "Handoff created but failed to switch: " .. (switch_err or "Unknown error"),
+              vim.log.levels.ERROR
+            )
           end
 
           Chat:clear()

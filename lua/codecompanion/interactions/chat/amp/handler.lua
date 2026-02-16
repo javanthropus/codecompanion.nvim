@@ -15,6 +15,7 @@
 local config = require("codecompanion.config")
 local extensions = require("codecompanion.interactions.chat.amp.extensions")
 local log = require("codecompanion.utils.log")
+local process = require("codecompanion.amp.process")
 local renderer = require("codecompanion.interactions.chat.amp.renderer")
 local restore = require("codecompanion.interactions.chat.amp.restore")
 local usage_mod = require("codecompanion.amp.usage")
@@ -112,7 +113,7 @@ function AmpHandler:ensure_connection(opts)
       handler:listen_for_response()
     end)
 
-    local connected = self.chat.amp_connection:connect_and_initialize()
+    local connected = process.connect_with_retry({ connection = self.chat.amp_connection })
 
     if not connected then
       return false
@@ -125,7 +126,7 @@ function AmpHandler:ensure_connection(opts)
   if not self.chat.amp_connection:is_connected() then
     log:debug("[Amp::Handler] Connection lost, attempting to reconnect")
     local resuming = self.chat.amp_connection.continue_thread_id ~= nil
-    local reconnected = self.chat.amp_connection:connect_and_initialize()
+    local reconnected = process.connect_with_retry({ connection = self.chat.amp_connection })
     if not reconnected then
       return false
     end

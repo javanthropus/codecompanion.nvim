@@ -12,8 +12,8 @@
 
 local display = require("codecompanion.amp.threads.display")
 local file_io = require("codecompanion.amp.threads.file_io")
-local messages = require("codecompanion.amp.threads.messages")
 local log = require("codecompanion.utils.log")
+local messages = require("codecompanion.amp.threads.messages")
 
 local M = {}
 

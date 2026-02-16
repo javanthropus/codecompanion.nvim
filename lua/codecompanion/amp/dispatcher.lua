@@ -48,7 +48,12 @@ function M.handle_init(connection, message)
     connection.mode = file_mode
   end
 
-  log:debug("[amp::handle_init] Session ID: %s, Tools: %d, Mode: %s", connection.session_id, #connection._state.tools, connection.mode or "unknown")
+  log:debug(
+    "[amp::handle_init] Session ID: %s, Tools: %d, Mode: %s",
+    connection.session_id,
+    #connection._state.tools,
+    connection.mode or "unknown"
+  )
 
   if connection._handlers.on_init then
     connection._handlers.on_init()
@@ -101,7 +106,10 @@ function M.handle_assistant_message(connection, message)
   if denials and #denials > 0 then
     for _, denial in ipairs(denials) do
       if connection._active_prompt.handlers.on_message_chunk then
-        connection._active_prompt.handlers.on_message_chunk("\n[Permission denied: " .. denial .. "]\n", { parent_tool_use_id = parent_id })
+        connection._active_prompt.handlers.on_message_chunk(
+          "\n[Permission denied: " .. denial .. "]\n",
+          { parent_tool_use_id = parent_id }
+        )
       end
     end
   end
@@ -183,7 +191,11 @@ function M.handle_result(connection, message)
   end
 
   if message.is_error then
-    connection:_finalize_prompt({ status = "error", message = message.error or "Unknown error", request_status = "error" })
+    connection:_finalize_prompt({
+      status = "error",
+      message = message.error or "Unknown error",
+      request_status = "error",
+    })
   else
     connection:_finalize_prompt({ status = "complete", message = message.subtype, request_status = "success" })
   end

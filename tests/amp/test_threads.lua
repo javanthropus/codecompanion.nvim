@@ -281,4 +281,86 @@ T["threads"]["format_relative_time_diff"]["format_relative_time_ms uses format_r
   h.eq(result.from_diff, result.from_ms)
 end
 
+-- =============================================================================
+-- resolve_blocked_tool_calls
+-- =============================================================================
+T["threads"]["resolve_blocked_tool_calls"] = new_set()
+
+T["threads"]["resolve_blocked_tool_calls"]["rewrites blocked tool result to error"] = function()
+  local result = child.lua([[
+    local file_io = require("codecompanion.amp.threads.file_io")
+
+    local tmpdir = vim.fn.tempname()
+    vim.fn.mkdir(tmpdir .. "/amp/threads", "p")
+    vim.env.XDG_DATA_HOME = tmpdir
+
+    local thread_json = vim.json.encode({
+      id = "T-test-blocked",
+      title = "Test thread",
+      messages = {
+        { role = "assistant", content = { { type = "tool_use", id = "tool_1", name = "Bash", input = { cmd = "ls" } } } },
+        { role = "user", content = { { type = "tool_result", tool_use_id = "tool_1", content = "blocked", is_error = false, run = { status = "blocked-on-user" } } } },
+      },
+    })
+
+    local path = tmpdir .. "/amp/threads/T-test-blocked.json"
+    local fd = vim.uv.fs_open(path, "w", 438)
+    vim.uv.fs_write(fd, thread_json)
+    vim.uv.fs_close(fd)
+
+    local modified = file_io.resolve_blocked_tool_calls({ thread_id = "T-test-blocked" })
+
+    local stat = vim.uv.fs_stat(path)
+    local rfd = vim.uv.fs_open(path, "r", 438)
+    local data = vim.uv.fs_read(rfd, stat.size, 0)
+    vim.uv.fs_close(rfd)
+
+    local ok, obj = pcall(vim.json.decode, data)
+
+    return {
+      modified = modified,
+      valid_json = ok,
+      is_error = obj.messages[2].content[1].is_error,
+      status = obj.messages[2].content[1].run.status,
+    }
+  ]])
+
+  h.eq(true, result.modified)
+  h.eq(true, result.valid_json)
+  h.eq(true, result.is_error)
+  h.eq("error", result.status)
+end
+
+T["threads"]["resolve_blocked_tool_calls"]["no amptmp file remains after write"] = function()
+  local result = child.lua([[
+    local file_io = require("codecompanion.amp.threads.file_io")
+
+    local tmpdir = vim.fn.tempname()
+    vim.fn.mkdir(tmpdir .. "/amp/threads", "p")
+    vim.env.XDG_DATA_HOME = tmpdir
+
+    local thread_json = vim.json.encode({
+      id = "T-test-blocked2",
+      title = "Test thread 2",
+      messages = {
+        { role = "assistant", content = { { type = "tool_use", id = "tool_2", name = "Bash", input = { cmd = "ls" } } } },
+        { role = "user", content = { { type = "tool_result", tool_use_id = "tool_2", content = "blocked", is_error = false, run = { status = "blocked-on-user" } } } },
+      },
+    })
+
+    local path = tmpdir .. "/amp/threads/T-test-blocked2.json"
+    local fd = vim.uv.fs_open(path, "w", 438)
+    vim.uv.fs_write(fd, thread_json)
+    vim.uv.fs_close(fd)
+
+    file_io.resolve_blocked_tool_calls({ thread_id = "T-test-blocked2" })
+
+    local tmp_path = path .. ".amptmp"
+    local tmp_stat = vim.uv.fs_stat(tmp_path)
+    return tmp_stat == nil
+  ]])
+
+  h.is_true(result)
+end
+
 return T

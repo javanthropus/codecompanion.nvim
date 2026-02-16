@@ -46,7 +46,9 @@ end
 ---@param normalized_usage table Normalized usage (output of M.normalize)
 ---@return number Total context tokens (input + cache_creation + cache_read)
 function M.compute_total_context(normalized_usage)
-  return normalized_usage.input_tokens + normalized_usage.cache_creation_input_tokens + normalized_usage.cache_read_input_tokens
+  return normalized_usage.input_tokens
+    + normalized_usage.cache_creation_input_tokens
+    + normalized_usage.cache_read_input_tokens
 end
 
 ---Format token usage for display as virtual text segments with context warnings.

@@ -15,9 +15,28 @@
 local M = {}
 
 local dispatcher = require("codecompanion.amp.dispatcher")
+local log = require("codecompanion.utils.log")
 local settings = require("codecompanion.amp.settings")
 local threads = require("codecompanion.amp.threads")
-local log = require("codecompanion.utils.log")
+
+---Attempt to connect with retry
+---@param args { connection: CodeCompanion.Amp.Connection, max_attempts?: number, delay_ms?: number }
+---@return boolean success
+function M.connect_with_retry(args)
+  local max_attempts = args.max_attempts or 2
+  local delay_ms = args.delay_ms or 100
+
+  for i = 1, max_attempts do
+    if args.connection:connect_and_initialize() then
+      return true
+    end
+    if i < max_attempts then
+      vim.wait(delay_ms)
+    end
+  end
+
+  return false
+end
 
 ---Setup the adapter, making a copy and setting environment variables
 ---@param connection CodeCompanion.Amp.Connection
@@ -76,7 +95,8 @@ function M.start_amp_process(connection, live_connections)
   end
 
   -- Set up delegate approval if enabled and not using dangerously_allow_all
-  local approve_enabled = connection.adapter_modified.opts and connection.adapter_modified.opts.approve_commands ~= false
+  local approve_enabled = connection.adapter_modified.opts
+    and connection.adapter_modified.opts.approve_commands ~= false
   local using_dangerously_allow_all = false
   for _, arg in ipairs(cmd) do
     if arg == "--dangerously-allow-all" then
@@ -105,7 +125,8 @@ function M.start_amp_process(connection, live_connections)
   -- Resolve any blocked-on-user tool calls before continuing a thread
   connection._state.resolved_blocked = false
   if connection.continue_thread_id then
-    connection._state.resolved_blocked = threads.resolve_blocked_tool_calls({ thread_id = connection.continue_thread_id })
+    connection._state.resolved_blocked =
+      threads.resolve_blocked_tool_calls({ thread_id = connection.continue_thread_id })
   end
 
   log:debug("[amp::start_amp_process] Starting Amp with command: %s", vim.inspect(cmd))
@@ -176,7 +197,15 @@ function M.start_amp_process(connection, live_connections)
   end)
 
   if not ok then
-    log:error("[amp::start_amp_process] Failed to start process: %s", sysobj)
+    local err_str = tostring(sysobj)
+    local friendly_msg
+    if err_str:match("ENOENT") then
+      friendly_msg = "Amp CLI not found. Please install `amp` or check your PATH."
+    else
+      friendly_msg = "Failed to start Amp: " .. err_str
+    end
+    require("codecompanion.utils").notify(friendly_msg, vim.log.levels.ERROR)
+    log:error("[amp::start_amp_process] Failed to start process: %s", err_str)
     return false
   end
 
@@ -249,6 +278,10 @@ function M.trigger_handoff(connection)
     callback = function(new_thread_id, err)
       if err or not new_thread_id then
         log:error("[amp::trigger_handoff] Handoff failed: %s", err or "No thread ID returned")
+        require("codecompanion.utils").notify(
+          "Handoff failed: " .. (err or "Unknown error") .. ". You can continue in the current thread.",
+          vim.log.levels.WARN
+        )
         if saved_prompt and saved_prompt.handlers.on_error then
           saved_prompt.handlers.on_error("Handoff failed: " .. (err or "Unknown error"))
         end
@@ -290,7 +323,11 @@ function M.handle_process_exit(args)
 
   args.live_connections[connection] = nil
 
-  if connection.adapter_modified and connection.adapter_modified.handlers and connection.adapter_modified.handlers.on_exit then
+  if
+    connection.adapter_modified
+    and connection.adapter_modified.handlers
+    and connection.adapter_modified.handlers.on_exit
+  then
     connection.adapter_modified.handlers.on_exit(connection.adapter_modified, code)
   end
 

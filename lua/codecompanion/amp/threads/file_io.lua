@@ -222,13 +222,20 @@ function M.resolve_blocked_tool_calls(args)
     log:error("[amp::threads::resolve_blocked_tool_calls] Failed to encode modified thread")
     return false
   end
-  local wfd = uv.fs_open(path, "w", 438)
+  local tmp_path = path .. ".amptmp"
+  local wfd = uv.fs_open(tmp_path, "w", 438)
   if not wfd then
-    log:error("[amp::threads::resolve_blocked_tool_calls] Failed to open thread file for writing")
+    log:error("[amp::threads::resolve_blocked_tool_calls] Failed to open temp file for writing")
     return false
   end
   uv.fs_write(wfd, encoded)
   uv.fs_close(wfd)
+  local rename_ok, rename_err = os.rename(tmp_path, path)
+  if not rename_ok then
+    log:error("[amp::threads::resolve_blocked_tool_calls] Failed to rename temp file: %s", rename_err)
+    os.remove(tmp_path)
+    return false
+  end
   _thread_cache[path] = nil
   log:info("[amp::threads::resolve_blocked_tool_calls] Resolved blocked tool calls in thread %s", args.thread_id)
   return true
