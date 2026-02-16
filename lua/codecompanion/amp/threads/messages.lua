@@ -10,20 +10,12 @@
 ===============================================================================
 --]]
 
+local file_io = require("codecompanion.amp.threads.file_io")
 local log = require("codecompanion.utils.log")
 
 local uv = vim.uv or vim.loop
 
 local M = {}
-
----@return string
-local function amp_threads_dir()
-  local xdg = vim.env.XDG_DATA_HOME
-  if not xdg or xdg == "" then
-    xdg = uv.os_homedir() .. "/.local/share"
-  end
-  return xdg .. "/amp/threads"
-end
 
 ---Build a map from toolUseID to tool_result run data across all messages.
 ---@param raw_messages table[] The raw messages array from the thread JSON
@@ -60,7 +52,7 @@ end
 ---@param args { thread_id: string }
 ---@return CodeCompanion.Amp.DisplayMessage[]|nil
 function M.read_display_messages(args)
-  local dir = amp_threads_dir()
+  local dir = file_io.amp_threads_dir()
   local path = dir .. "/" .. args.thread_id .. ".json"
 
   local stat = uv.fs_stat(path)

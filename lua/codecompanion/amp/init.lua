@@ -47,6 +47,7 @@ end
 ---@field adapter_modified CodeCompanion.AmpAdapter Modified adapter with environment variables set
 ---@field session_id string|nil
 ---@field continue_thread_id string|nil Thread ID to continue (if resuming an existing thread)
+---@field mode string|nil
 ---@field _initialized boolean
 ---@field _active_prompt CodeCompanion.Amp.PromptBuilder|nil
 ---@field _last_user_message string|nil Last user message (for handoff context)
@@ -93,6 +94,7 @@ function Connection.new(args)
     adapter_modified = {},
     session_id = args.session_id,
     continue_thread_id = args.continue_thread_id,
+    mode = nil,
     methods = transform_static_methods(args.opts),
     _initialized = false,
     _last_user_message = nil,

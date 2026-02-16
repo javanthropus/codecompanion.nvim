@@ -606,10 +606,10 @@ end
 ---@param start_row number
 ---@return nil
 function UI:display_tokens(parser, start_row)
-  if config.display.chat.show_token_count and self.tokens then
+  if config.display.chat.show_token_count and self.tokens ~= nil then
     local to_display = config.display.chat.token_count
     if type(to_display) == "function" then
-      to_display = to_display(self.tokens, self.adapter)
+      to_display = to_display(self.tokens, self.adapter, self.chat_bufnr)
       require("codecompanion.utils.tokens").display(to_display, CONSTANTS.NS_TOKENS, parser, start_row, self.chat_bufnr)
     end
   end

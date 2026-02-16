@@ -24,6 +24,8 @@ return {
     approve_commands = true, -- Show a Neovim confirmation dialog for Bash commands that require approval
     tool_output_max_lines = 200, -- Maximum lines to display from tool output (Bash, Grep, etc.)
     tool_output_tail_lines = 15, -- Number of trailing lines visible outside the fold
+    mode = nil, -- Amp agent mode: "smart", "rush", "deep", or "free" (nil = Amp default)
+    show_mode = true, -- Display the current agent mode right-justified on the user prompt header
   },
   commands = {
     -- By default, Bash commands requiring approval are delegated to a

@@ -8,7 +8,6 @@
 ===============================================================================
 --]]
 
-local log = require("codecompanion.utils.log")
 local utils = require("codecompanion.utils")
 
 ---@class CodeCompanion.SlashCommand.Threads: CodeCompanion.SlashCommand
@@ -25,72 +24,6 @@ function SlashCommand.new(args)
   return self
 end
 
----Show thread selection UI
----@param threads CodeCompanion.Amp.Thread[]
----@param current_thread_id string|nil
----@param Chat CodeCompanion.Chat
-local function show_thread_picker(threads, current_thread_id, Chat)
-  if not threads or #threads == 0 then
-    return utils.notify("No threads found", vim.log.levels.WARN)
-  end
-
-  local threads_mod = require("codecompanion.amp.threads")
-  local roots = threads_mod.group_threads_by_handoff(threads)
-  local entries = threads_mod.flatten_thread_trees({
-    roots = roots,
-    current_thread_id = current_thread_id,
-  })
-
-  local choices = {}
-  local thread_map = {}
-  for i, entry in ipairs(entries) do
-    table.insert(choices, entry.display)
-    thread_map[i] = entry.thread
-  end
-
-  vim.ui.select(choices, {
-    prompt = "Select Amp Thread (all):",
-    kind = "codecompanion.nvim",
-  }, function(_, idx)
-    if not idx then
-      return
-    end
-
-    local selected = thread_map[idx]
-    if selected.id == current_thread_id then
-      return utils.notify("Already in this thread", vim.log.levels.INFO)
-    end
-
-    Chat.amp_connection:switch_thread(selected.id, function(success, switch_err)
-      if not success then
-        return utils.notify("Failed to switch thread: " .. (switch_err or "Unknown error"), vim.log.levels.ERROR)
-      end
-
-      Chat:clear({ restore_thread_id = selected.id })
-
-      -- If blocked tool calls were resolved, Amp will auto-retry them.
-      -- Listen for the response and lock the buffer while waiting.
-      if Chat.amp_connection._state.resolved_blocked then
-        local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
-        local handler = AmpHandler.new(Chat)
-        handler:listen_for_response()
-        Chat.ui:lock_buf()
-      end
-
-      utils.notify("Switched to thread: " .. selected.title:sub(1, 40), vim.log.levels.INFO)
-
-      if Chat.update_metadata then
-        Chat:update_metadata()
-      end
-
-      utils.fire("ChatAmpThreadChanged", {
-        old_thread_id = current_thread_id,
-        new_thread_id = selected.id,
-      })
-    end)
-  end)
-end
-
 ---Execute the slash command
 ---@return nil
 function SlashCommand:execute()
@@ -101,6 +34,7 @@ function SlashCommand:execute()
   end
 
   local threads_mod = require("codecompanion.amp.threads")
+  local thread_picker = require("codecompanion.interactions.chat.amp.slash_commands.thread_picker")
   local current_thread_id = Chat.amp_connection:get_thread_id()
 
   threads_mod.list_local({
@@ -109,7 +43,12 @@ function SlashCommand:execute()
       if err then
         return utils.notify("Failed to list threads: " .. err, vim.log.levels.ERROR)
       end
-      show_thread_picker(threads, current_thread_id, Chat)
+      thread_picker.show({
+        threads = threads,
+        current_thread_id = current_thread_id,
+        Chat = Chat,
+        scope_label = " (all)",
+      })
     end,
   })
 end

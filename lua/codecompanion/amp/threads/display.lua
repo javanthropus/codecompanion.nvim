@@ -24,6 +24,26 @@ end
 
 local _utc_offset = utc_offset()
 
+---Format a time difference in seconds as a compact relative string.
+---Negative values are clamped to 0.
+---@param diff number Time difference in seconds
+---@return string
+function M.format_relative_time_diff(diff)
+  if diff < 0 then
+    diff = 0
+  end
+
+  if diff < 60 then
+    return string.format("%ds", diff)
+  elseif diff < 3600 then
+    return string.format("%dm", math.floor(diff / 60))
+  elseif diff < 86400 then
+    return string.format("%dh", math.floor(diff / 3600))
+  else
+    return string.format("%dd", math.floor(diff / 86400))
+  end
+end
+
 ---Format ISO timestamp as relative time
 ---@param iso_time string|nil ISO 8601 timestamp (assumed UTC)
 ---@return string
@@ -48,18 +68,8 @@ function M.format_relative_time(iso_time)
     sec = tonumber(sec),
   }) + _utc_offset
 
-  local now = os.time()
-  local diff = now - timestamp
-
-  if diff < 60 then
-    return string.format("%ds ago", diff)
-  elseif diff < 3600 then
-    return string.format("%dm ago", math.floor(diff / 60))
-  elseif diff < 86400 then
-    return string.format("%dh ago", math.floor(diff / 3600))
-  else
-    return string.format("%dd ago", math.floor(diff / 86400))
-  end
+  local diff = os.time() - timestamp
+  return M.format_relative_time_diff(diff) .. " ago"
 end
 
 ---Format millisecond Unix timestamp as relative time
@@ -70,21 +80,8 @@ function M.format_relative_time_ms(ms)
     return ""
   end
 
-  local now = os.time()
-  local diff = now - math.floor(ms / 1000)
-  if diff < 0 then
-    diff = 0
-  end
-
-  if diff < 60 then
-    return string.format("%ds", diff)
-  elseif diff < 3600 then
-    return string.format("%dm", math.floor(diff / 60))
-  elseif diff < 86400 then
-    return string.format("%dh", math.floor(diff / 3600))
-  else
-    return string.format("%dd", math.floor(diff / 86400))
-  end
+  local diff = os.time() - math.floor(ms / 1000)
+  return M.format_relative_time_diff(diff)
 end
 
 ---@class CodeCompanion.Amp.ThreadNode

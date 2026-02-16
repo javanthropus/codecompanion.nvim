@@ -33,13 +33,17 @@ T = new_set({
         function make_mock_prompt()
           return {
             handlers = {
-              on_message_chunk = function(content)
+              on_message_chunk = function(content, meta)
                 _G._captured_message_chunks = _G._captured_message_chunks or {}
                 table.insert(_G._captured_message_chunks, content)
+                _G._captured_message_metas = _G._captured_message_metas or {}
+                table.insert(_G._captured_message_metas, meta)
               end,
-              on_thought_chunk = function(content)
+              on_thought_chunk = function(content, meta)
                 _G._captured_thought_chunks = _G._captured_thought_chunks or {}
                 table.insert(_G._captured_thought_chunks, content)
+                _G._captured_thought_metas = _G._captured_thought_metas or {}
+                table.insert(_G._captured_thought_metas, meta)
               end,
               on_tool_call = function(call)
                 _G._captured_tool_calls = _G._captured_tool_calls or {}
@@ -155,6 +159,20 @@ T["handle_init"]["sets tools list on connection._state.tools"] = function()
     return conn._state.tools
   ]])
   h.eq({ "read", "write", "exec" }, result)
+end
+
+T["handle_init"]["fires on_init handler"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    local init_fired = false
+    conn._handlers.on_init = function()
+      init_fired = true
+    end
+    dispatcher.handle_init(conn, { session_id = "s1", tools = {} })
+    return init_fired
+  ]])
+  h.is_true(result)
 end
 
 -- ============================================================================
@@ -403,6 +421,110 @@ T["handle_result"]["calls _finalize_prompt with complete status when is_error=fa
     message = "done",
     request_status = "success",
   }, result)
+end
+
+-- ============================================================================
+-- parent_tool_use_id propagation
+-- ============================================================================
+T["parent_tool_use_id"] = new_set()
+
+T["parent_tool_use_id"]["passes parent_tool_use_id in message chunk meta"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_assistant_message(conn, {
+      type = "assistant",
+      parent_tool_use_id = "toolu_parent_123",
+      message = { content = { { type = "text", text = "subagent output" } } },
+    })
+    return _G._captured_message_metas[1]
+  ]])
+  h.eq({ parent_tool_use_id = "toolu_parent_123" }, result)
+end
+
+T["parent_tool_use_id"]["passes nil parent_tool_use_id when absent"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_assistant_message(conn, {
+      type = "assistant",
+      message = { content = { { type = "text", text = "main output" } } },
+    })
+    local meta = _G._captured_message_metas[1]
+    return meta.parent_tool_use_id == nil
+  ]])
+  h.is_true(result)
+end
+
+T["parent_tool_use_id"]["passes parent_tool_use_id in thought chunk meta"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_assistant_message(conn, {
+      type = "assistant",
+      parent_tool_use_id = "toolu_parent_456",
+      message = { content = { { type = "thinking", thinking = "subagent thinking" } } },
+    })
+    return _G._captured_thought_metas[1]
+  ]])
+  h.eq({ parent_tool_use_id = "toolu_parent_456" }, result)
+end
+
+T["parent_tool_use_id"]["includes parent_tool_use_id in tool_call payload"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_assistant_message(conn, {
+      type = "assistant",
+      parent_tool_use_id = "toolu_parent_789",
+      message = {
+        content = {
+          { type = "tool_use", id = "call-sub-1", name = "Bash", input = { cmd = "ls" } },
+        },
+      },
+    })
+    return _G._captured_tool_calls[1].parent_tool_use_id
+  ]])
+  h.eq("toolu_parent_789", result)
+end
+
+T["parent_tool_use_id"]["includes parent_tool_use_id in tool_update payload"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_user_message(conn, {
+      type = "user",
+      parent_tool_use_id = "toolu_parent_abc",
+      message = {
+        content = {
+          { type = "tool_result", tool_use_id = "call-sub-1", content = "result", is_error = false },
+        },
+      },
+    })
+    return _G._captured_tool_updates[1].parent_tool_use_id
+  ]])
+  h.eq("toolu_parent_abc", result)
+end
+
+T["parent_tool_use_id"]["normalizes vim.NIL parent_tool_use_id to nil"] = function()
+  local result = child.lua([[
+    local dispatcher = require("codecompanion.amp.dispatcher")
+    local conn = make_mock_connection()
+    conn._active_prompt = make_mock_prompt()
+    dispatcher.handle_assistant_message(conn, {
+      type = "assistant",
+      parent_tool_use_id = vim.NIL,
+      message = { content = { { type = "text", text = "test" } } },
+    })
+    local meta = _G._captured_message_metas[1]
+    return meta.parent_tool_use_id == nil
+  ]])
+  h.is_true(result)
 end
 
 return T

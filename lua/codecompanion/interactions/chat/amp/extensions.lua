@@ -23,6 +23,13 @@ local original_token_count = nil
 -- Map of chat buffer numbers to their amp usage display strings
 local amp_usage_by_bufnr = {}
 
+---Check if the adapter is an Amp adapter
+---@param opts { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter }
+---@return boolean
+function M.is_amp_enabled(opts)
+  return opts.adapter ~= nil and opts.adapter.type == "amp"
+end
+
 ---Register Amp-specific slash commands and display customizations dynamically
 function M.register()
   if amp_extensions_registered then
@@ -33,14 +40,7 @@ function M.register()
   config.interactions.chat.slash_commands["thread"] = {
     callback = "interactions.chat.amp.slash_commands.thread",
     description = "List and switch Amp threads (current project)",
-    ---@param opts { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter }
-    ---@return boolean
-    enabled = function(opts)
-      if opts.adapter and opts.adapter.type == "amp" then
-        return true
-      end
-      return false
-    end,
+    enabled = M.is_amp_enabled,
     opts = {
       contains_code = false,
     },
@@ -50,14 +50,7 @@ function M.register()
   config.interactions.chat.slash_commands["thread-all"] = {
     callback = "interactions.chat.amp.slash_commands.thread_all",
     description = "List and switch Amp threads (all projects)",
-    ---@param opts { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter }
-    ---@return boolean
-    enabled = function(opts)
-      if opts.adapter and opts.adapter.type == "amp" then
-        return true
-      end
-      return false
-    end,
+    enabled = M.is_amp_enabled,
     opts = {
       contains_code = false,
     },
@@ -67,14 +60,7 @@ function M.register()
   config.interactions.chat.slash_commands["thread-new"] = {
     callback = "interactions.chat.amp.slash_commands.thread_new",
     description = "Start a new Amp thread",
-    ---@param opts { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter }
-    ---@return boolean
-    enabled = function(opts)
-      if opts.adapter and opts.adapter.type == "amp" then
-        return true
-      end
-      return false
-    end,
+    enabled = M.is_amp_enabled,
     opts = {
       contains_code = false,
     },
@@ -84,29 +70,22 @@ function M.register()
   config.interactions.chat.slash_commands["handoff"] = {
     callback = "interactions.chat.amp.slash_commands.handoff",
     description = "Create a handoff to a new Amp thread",
-    ---@param opts { adapter: CodeCompanion.HTTPAdapter|CodeCompanion.ACPAdapter|CodeCompanion.AmpAdapter }
-    ---@return boolean
-    enabled = function(opts)
-      if opts.adapter and opts.adapter.type == "amp" then
-        return true
-      end
-      return false
-    end,
+    enabled = M.is_amp_enabled,
     opts = {
       contains_code = false,
     },
   }
 
   original_token_count = config.display.chat.token_count
-  config.display.chat.token_count = function(tokens, adapter)
+  config.display.chat.token_count = function(tokens, adapter, bufnr)
     if adapter and adapter.type == "amp" then
-      local bufnr = vim.api.nvim_get_current_buf()
+      bufnr = bufnr or vim.api.nvim_get_current_buf()
       if amp_usage_by_bufnr[bufnr] then
         return amp_usage_by_bufnr[bufnr]
       end
     end
     if type(original_token_count) == "function" then
-      return original_token_count(tokens, adapter)
+      return original_token_count(tokens, adapter, bufnr)
     end
     return " (" .. tokens .. " tokens)"
   end
@@ -117,9 +96,20 @@ end
 
 ---Store amp usage display data for a chat buffer
 ---@param bufnr number
----@param display string
-function M.set_usage_display(bufnr, display)
+---@param display table
+---@param opts? { keep_existing?: boolean }
+function M.set_usage_display(bufnr, display, opts)
+  opts = opts or {}
+  if opts.keep_existing and amp_usage_by_bufnr[bufnr] then
+    return
+  end
   amp_usage_by_bufnr[bufnr] = display
+end
+
+---Clear amp usage display data for a chat buffer
+---@param bufnr number
+function M.clear_usage_display(bufnr)
+  amp_usage_by_bufnr[bufnr] = nil
 end
 
 return M

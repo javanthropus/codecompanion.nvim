@@ -52,28 +52,36 @@ end
 ---Format token usage for display as virtual text segments with context warnings.
 ---Returns a table of {text, hl_group} pairs suitable for nvim_buf_set_extmark virt_text.
 ---@param usage table Amp usage data (raw, will be normalized)
+---@param opts? { mode?: string, show_mode?: boolean }
 ---@return table[] Virtual text segments
-function M.format_display(usage)
+function M.format_display(usage, opts)
+  opts = opts or {}
+
+  local segments
   if not usage then
-    return { { "", "CodeCompanionChatTokens" } }
+    segments = { { "", "CodeCompanionChatTokens" } }
+  else
+    local u = M.normalize(usage)
+    local total_context = M.compute_total_context(u)
+
+    local percentage = 0
+    if u.max_tokens > 0 then
+      percentage = math.floor((total_context / u.max_tokens) * 100)
+    end
+
+    segments = {
+      { string.format(" (%d%% of %s)", percentage, M.format_context_size(u.max_tokens)), "CodeCompanionChatTokens" },
+    }
+
+    if percentage >= 90 then
+      table.insert(segments, { " ⚠ context limit", "DiagnosticError" })
+    elseif percentage >= 80 then
+      table.insert(segments, { " ⚠ context limit", "DiagnosticWarn" })
+    end
   end
 
-  local u = M.normalize(usage)
-  local total_context = M.compute_total_context(u)
-
-  local percentage = 0
-  if u.max_tokens > 0 then
-    percentage = math.floor((total_context / u.max_tokens) * 100)
-  end
-
-  local segments = {
-    { string.format(" (%d%% of %s)", percentage, M.format_context_size(u.max_tokens)), "CodeCompanionChatTokens" },
-  }
-
-  if percentage >= 90 then
-    table.insert(segments, { " ⚠ context limit", "DiagnosticError" })
-  elseif percentage >= 80 then
-    table.insert(segments, { " ⚠ context limit", "DiagnosticWarn" })
+  if opts.show_mode ~= false and opts.mode then
+    table.insert(segments, { " [" .. opts.mode .. "]", "CodeCompanionChatHeaderMode" })
   end
 
   return segments

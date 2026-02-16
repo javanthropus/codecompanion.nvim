@@ -25,6 +25,7 @@ M.flatten_thread_trees = display.flatten_thread_trees
 M.list_local = file_io.list_local
 M.read_handoff_info = file_io.read_handoff_info
 M.read_display_messages = messages.read_display_messages
+M.read_agent_mode = file_io.read_agent_mode
 M.resolve_blocked_tool_calls = file_io.resolve_blocked_tool_calls
 
 ---Create a handoff from an existing thread

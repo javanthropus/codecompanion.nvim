@@ -43,6 +43,10 @@ function SlashCommand:execute()
       return
     end
 
+    -- Clear stale thread state before switching
+    local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
+    AmpHandler.clear_thread_state(Chat)
+
     -- Disconnect and clear thread continuation to start fresh
     Chat.amp_connection:disconnect()
     Chat.amp_connection.continue_thread_id = nil

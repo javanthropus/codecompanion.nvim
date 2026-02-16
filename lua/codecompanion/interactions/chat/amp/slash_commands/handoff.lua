@@ -62,6 +62,10 @@ function SlashCommand:execute()
 
         log:info("[handoff] Created new thread %s from %s", new_thread_id, current_thread_id)
 
+        -- Clear stale thread state before switching
+        local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
+        AmpHandler.clear_thread_state(Chat)
+
         -- Switch to the new thread
         Chat.amp_connection:switch_thread(new_thread_id, function(success, switch_err)
           if not success then

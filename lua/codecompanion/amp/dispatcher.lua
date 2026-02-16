@@ -40,7 +40,19 @@ end
 function M.handle_init(connection, message)
   connection.session_id = message.session_id
   connection._state.tools = message.tools or {}
-  log:debug("[amp::handle_init] Session ID: %s, Tools: %d", connection.session_id, #connection._state.tools)
+
+  -- Read the actual agent mode from the thread file
+  local threads_mod = require("codecompanion.amp.threads")
+  local file_mode = threads_mod.read_agent_mode({ thread_id = message.session_id })
+  if file_mode then
+    connection.mode = file_mode
+  end
+
+  log:debug("[amp::handle_init] Session ID: %s, Tools: %d, Mode: %s", connection.session_id, #connection._state.tools, connection.mode or "unknown")
+
+  if connection._handlers.on_init then
+    connection._handlers.on_init()
+  end
 end
 
 ---Handle assistant message from Amp
@@ -51,18 +63,23 @@ function M.handle_assistant_message(connection, message)
     return
   end
 
+  local parent_id = message.parent_tool_use_id
+  if parent_id == vim.NIL then
+    parent_id = nil
+  end
+
   local content = message.message and message.message.content
   if content then
     for _, block in ipairs(content) do
       if block.type == "text" then
         connection._active_prompt:_fire_streaming()
         if connection._active_prompt.handlers.on_message_chunk then
-          connection._active_prompt.handlers.on_message_chunk(block.text)
+          connection._active_prompt.handlers.on_message_chunk(block.text, { parent_tool_use_id = parent_id })
         end
       elseif block.type == "thinking" then
         connection._active_prompt:_fire_streaming()
         if connection._active_prompt.handlers.on_thought_chunk then
-          connection._active_prompt.handlers.on_thought_chunk(block.thinking)
+          connection._active_prompt.handlers.on_thought_chunk(block.thinking, { parent_tool_use_id = parent_id })
         end
       elseif block.type == "tool_use" then
         connection._active_prompt:_fire_streaming()
@@ -72,6 +89,7 @@ function M.handle_assistant_message(connection, message)
             name = block.name,
             input = block.input,
             status = "in_progress",
+            parent_tool_use_id = parent_id,
           })
         end
       end
@@ -83,7 +101,7 @@ function M.handle_assistant_message(connection, message)
   if denials and #denials > 0 then
     for _, denial in ipairs(denials) do
       if connection._active_prompt.handlers.on_message_chunk then
-        connection._active_prompt.handlers.on_message_chunk("\n[Permission denied: " .. denial .. "]\n")
+        connection._active_prompt.handlers.on_message_chunk("\n[Permission denied: " .. denial .. "]\n", { parent_tool_use_id = parent_id })
       end
     end
   end
@@ -120,6 +138,11 @@ function M.handle_user_message(connection, message)
     return
   end
 
+  local parent_id = message.parent_tool_use_id
+  if parent_id == vim.NIL then
+    parent_id = nil
+  end
+
   local content = message.message and message.message.content
   if not content then
     return
@@ -141,6 +164,7 @@ function M.handle_user_message(connection, message)
           content = result_content,
           is_error = block.is_error,
           status = "completed",
+          parent_tool_use_id = parent_id,
         })
       end
     end

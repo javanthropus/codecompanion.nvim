@@ -1685,6 +1685,13 @@ function Chat:update_metadata()
         end
       end
     end
+  elseif self.adapter.type == "amp" and self.amp_connection then
+    if self.amp_connection.mode then
+      mode_info = {
+        current = self.amp_connection.mode,
+        name = self.amp_connection.mode,
+      }
+    end
   end
 
   _G.codecompanion_chat_metadata[self.bufnr] = {

@@ -43,11 +43,23 @@ function M.build_command(connection)
   end
 
   -- If continuing an existing thread, use `amp threads continue <id>`
+  local cmd
   if connection.continue_thread_id then
-    return threads.build_continue_command(connection.continue_thread_id, base_cmd)
+    cmd = threads.build_continue_command(connection.continue_thread_id, base_cmd)
+  else
+    cmd = vim.deepcopy(base_cmd)
   end
 
-  return vim.deepcopy(base_cmd)
+  -- Append --mode flag if explicitly configured
+  local opts = connection.adapter_modified.opts
+  local mode = opts and opts.mode
+  if mode then
+    table.insert(cmd, "--mode")
+    table.insert(cmd, mode)
+    connection.mode = mode
+  end
+
+  return cmd
 end
 
 ---Start the Amp subprocess

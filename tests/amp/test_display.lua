@@ -327,4 +327,94 @@ T["display"]["group_threads_by_handoff"]["relationship to non-existent thread tr
   h.eq("orphan", result.root_id)
 end
 
+-- =============================================================================
+-- renderer subagent line art utilities
+-- =============================================================================
+T["display"]["subagent_line_art"] = new_set()
+
+T["display"]["subagent_line_art"]["renderer exposes prefix_subagent"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return type(renderer.prefix_subagent)
+  ]])
+  h.eq("function", result)
+end
+
+T["display"]["subagent_line_art"]["prefix_subagent uses continuation line art"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return renderer.prefix_subagent("line1\nline2\nline3")
+  ]])
+  h.eq("│  line1\n│  line2\n│  line3", result)
+end
+
+T["display"]["subagent_line_art"]["prefix_subagent preserves empty lines"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return renderer.prefix_subagent("line1\n\nline3")
+  ]])
+  h.eq("│  line1\n│  \n│  line3", result)
+end
+
+T["display"]["subagent_line_art"]["prefix_subagent handles single line"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return renderer.prefix_subagent("single")
+  ]])
+  h.eq("│  single", result)
+end
+
+T["display"]["subagent_line_art"]["renderer exposes prefix_subagent_branch"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return type(renderer.prefix_subagent_branch)
+  ]])
+  h.eq("function", result)
+end
+
+T["display"]["subagent_line_art"]["prefix_subagent_branch uses branch line art"] = function()
+  local result = child.lua([[
+    local renderer = require("codecompanion.interactions.chat.amp.renderer")
+    return renderer.prefix_subagent_branch("Tool: Read")
+  ]])
+  h.eq("├─ Tool: Read", result)
+end
+
+-- =============================================================================
+-- extensions.is_amp_enabled shared predicate
+-- =============================================================================
+T["display"]["is_amp_enabled"] = new_set()
+
+T["display"]["is_amp_enabled"]["extensions exposes is_amp_enabled"] = function()
+  local result = child.lua([[
+    local extensions = require("codecompanion.interactions.chat.amp.extensions")
+    return type(extensions.is_amp_enabled)
+  ]])
+  h.eq("function", result)
+end
+
+T["display"]["is_amp_enabled"]["returns true for amp adapter"] = function()
+  local result = child.lua([[
+    local extensions = require("codecompanion.interactions.chat.amp.extensions")
+    return extensions.is_amp_enabled({ adapter = { type = "amp" } })
+  ]])
+  h.is_true(result)
+end
+
+T["display"]["is_amp_enabled"]["returns false for non-amp adapter"] = function()
+  local result = child.lua([[
+    local extensions = require("codecompanion.interactions.chat.amp.extensions")
+    return extensions.is_amp_enabled({ adapter = { type = "openai" } })
+  ]])
+  h.is_false(result)
+end
+
+T["display"]["is_amp_enabled"]["returns false when adapter is nil"] = function()
+  local result = child.lua([[
+    local extensions = require("codecompanion.interactions.chat.amp.extensions")
+    return extensions.is_amp_enabled({})
+  ]])
+  h.is_false(result)
+end
+
 return T

@@ -27,7 +27,7 @@ local M = {}
 local _thread_cache = {}
 
 ---@return string
-local function amp_threads_dir()
+function M.amp_threads_dir()
   local xdg = vim.env.XDG_DATA_HOME
   if not xdg or xdg == "" then
     xdg = uv.os_homedir() .. "/.local/share"
@@ -83,7 +83,7 @@ end
 ---@return table|nil obj The decoded JSON object
 ---@return string path The file path (useful for write-back)
 local function read_thread_json(thread_id)
-  local path = amp_threads_dir() .. "/" .. thread_id .. ".json"
+  local path = M.amp_threads_dir() .. "/" .. thread_id .. ".json"
   local stat = uv.fs_stat(path)
   if not stat or stat.type ~= "file" then
     return nil
@@ -241,7 +241,7 @@ function M.list_local(opts)
   opts = opts or {}
   local cwd = opts.cwd or uv.cwd()
   local limit = opts.limit or 50
-  local dir = amp_threads_dir()
+  local dir = M.amp_threads_dir()
   local function do_list()
     local handle = uv.fs_scandir(dir)
     if not handle then
@@ -294,6 +294,21 @@ function M.list_local(opts)
   else
     return do_list()
   end
+end
+
+---Read the agent mode from a thread's JSON file.
+---@param args { thread_id: string }
+---@return string|nil mode The agentMode value (e.g., "smart", "rush", "deep", "free")
+function M.read_agent_mode(args)
+  local obj = read_thread_json(args.thread_id)
+  if not obj then
+    return nil
+  end
+  local mode = obj.agentMode
+  if type(mode) == "string" and mode ~= "" then
+    return mode
+  end
+  return nil
 end
 
 return M

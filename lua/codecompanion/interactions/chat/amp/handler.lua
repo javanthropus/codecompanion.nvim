@@ -19,6 +19,8 @@ local renderer = require("codecompanion.interactions.chat.amp.renderer")
 local restore = require("codecompanion.interactions.chat.amp.restore")
 local usage_mod = require("codecompanion.amp.usage")
 
+local prefix_subagent = renderer.prefix_subagent
+
 ---@class CodeCompanion.Chat.AmpHandler
 ---@field chat CodeCompanion.Chat
 ---@field output table Standard output message from Amp
@@ -74,7 +76,25 @@ function AmpHandler:ensure_connection(opts)
     })
 
     local chat = self.chat
+    self.chat.amp_connection:on("on_init", function()
+      chat:update_metadata()
+
+      -- Set initial mode display before any usage data arrives.
+      -- Use keep_existing so we don't overwrite full usage+mode data
+      -- that restore_thread may have already set.
+      local adapter_opts = chat.adapter and chat.adapter.opts or {}
+      local mode = chat.amp_connection and chat.amp_connection.mode
+      if adapter_opts.show_mode ~= false and mode then
+        local initial_display = usage_mod.format_display(nil, { mode = mode, show_mode = true })
+        extensions.set_usage_display(chat.bufnr, initial_display, { keep_existing = true })
+        if chat.ui.tokens == nil then
+          chat.ui.tokens = 0
+        end
+        chat.ui:display_tokens(chat.chat_parser, 1)
+      end
+    end)
     self.chat.amp_connection:on("on_handoff", function(old_id, new_id, goal)
+      AmpHandler.clear_thread_state(chat)
       chat:clear()
       chat:update_metadata()
 
@@ -141,11 +161,11 @@ end
 ---@return CodeCompanion.Amp.PromptBuilder
 function AmpHandler:attach_handlers(builder)
   return builder
-    :on_message_chunk(function(content)
-      self:handle_message_chunk(content)
+    :on_message_chunk(function(content, meta)
+      self:handle_message_chunk(content, meta)
     end)
-    :on_thought_chunk(function(content)
-      self:handle_thought_chunk(content)
+    :on_thought_chunk(function(content, meta)
+      self:handle_thought_chunk(content, meta)
     end)
     :on_tool_call(function(tool_call)
       self:handle_tool_call(tool_call)
@@ -214,24 +234,35 @@ function AmpHandler:_clear_prompt_area_if_listening()
   end
 end
 
+---Check if the meta indicates a subagent (Task) message
+---@param meta table|nil
+---@return boolean
+local function is_subagent(meta)
+  return meta ~= nil and meta.parent_tool_use_id ~= nil
+end
+
 ---Handle incoming message chunks
 ---@param content string
-function AmpHandler:handle_message_chunk(content)
+---@param meta? table
+function AmpHandler:handle_message_chunk(content, meta)
   self:_clear_prompt_area_if_listening()
   table.insert(self.output, content)
+  local display_content = is_subagent(meta) and prefix_subagent(content) or content
   self.chat:add_buf_message(
-    { role = require("codecompanion.config").constants.LLM_ROLE, content = content },
+    { role = config.constants.LLM_ROLE, content = display_content },
     { type = self.chat.MESSAGE_TYPES.LLM_MESSAGE }
   )
 end
 
 ---Handle incoming thought chunks
 ---@param content string
-function AmpHandler:handle_thought_chunk(content)
+---@param meta? table
+function AmpHandler:handle_thought_chunk(content, meta)
   self:_clear_prompt_area_if_listening()
   table.insert(self.reasoning, content)
+  local display_content = is_subagent(meta) and prefix_subagent(content) or content
   self.chat:add_buf_message(
-    { role = require("codecompanion.config").constants.LLM_ROLE, content = content },
+    { role = config.constants.LLM_ROLE, content = display_content },
     { type = self.chat.MESSAGE_TYPES.REASONING_MESSAGE }
   )
 end
@@ -267,9 +298,27 @@ function AmpHandler:handle_usage(usage)
   local u = usage_mod.normalize(usage)
   local total_context = usage_mod.compute_total_context(u)
 
+  local adapter_opts = self.chat.adapter and self.chat.adapter.opts or {}
+  local conn = self.chat.amp_connection
+
+  -- Lazy-discover mode from thread file for new threads where on_init
+  -- couldn't read it (file may not have existed yet at init time)
+  if conn and not conn.mode and conn.session_id then
+    local threads_mod = require("codecompanion.amp.threads")
+    local file_mode = threads_mod.read_agent_mode({ thread_id = conn.session_id })
+    if file_mode then
+      conn.mode = file_mode
+    end
+  end
+
+  local mode = conn and conn.mode
+
   self.chat.ui.tokens = total_context
   self.chat.ui.amp_usage = u
-  self.chat.ui.amp_usage_display = usage_mod.format_display(usage)
+  self.chat.ui.amp_usage_display = usage_mod.format_display(usage, {
+    mode = mode,
+    show_mode = adapter_opts.show_mode,
+  })
 
   extensions.set_usage_display(self.chat.bufnr, self.chat.ui.amp_usage_display)
 
@@ -322,6 +371,15 @@ end
 function AmpHandler.create_connection(chat)
   local handler = AmpHandler.new(chat)
   return handler:ensure_connection()
+end
+
+---Clear stale usage and token data for a chat buffer.
+---Call this when switching away from a thread so the new thread
+---does not inherit the old thread's display state.
+---@param chat CodeCompanion.Chat
+function AmpHandler.clear_thread_state(chat)
+  extensions.clear_usage_display(chat.bufnr)
+  chat.ui.tokens = nil
 end
 
 return AmpHandler

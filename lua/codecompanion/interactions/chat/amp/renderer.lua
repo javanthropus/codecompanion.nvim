@@ -25,6 +25,30 @@ local tool_formatters = require("codecompanion.amp.tool_formatters")
 local format_tool_description = tool_formatters.format_description
 local format_tool_message = tool_formatters.format_message
 
+local SUBAGENT_CONTINUATION = "│  "
+local SUBAGENT_BRANCH = "├─ "
+
+---Prefix every line of a string with continuation line art for subagent output
+---@param text string
+---@return string
+local function prefix_subagent(text)
+  local lines = vim.split(text, "\n", { plain = true })
+  for i, line in ipairs(lines) do
+    lines[i] = SUBAGENT_CONTINUATION .. line
+  end
+  return table.concat(lines, "\n")
+end
+
+---Prefix a single-line string with branch line art for subagent tool headers
+---@param text string
+---@return string
+local function prefix_subagent_branch(text)
+  return SUBAGENT_BRANCH .. text
+end
+
+M.prefix_subagent = prefix_subagent
+M.prefix_subagent_branch = prefix_subagent_branch
+
 ---Initialize the UI state cache for a chat buffer
 ---@param bufnr number
 function M.init_ui(bufnr)
@@ -100,6 +124,7 @@ local function update_summary_line(args)
 end
 
 ---Detect fenced code blocks (opening/closing ```` pairs) in a list of lines.
+---Handles both plain and indented fences (e.g. subagent output).
 ---Returns an array of {start, stop} pairs (0-based offsets within the lines array).
 ---@param lines string[]
 ---@return table[] Array of {start=number, stop=number}
@@ -107,7 +132,7 @@ local function find_fenced_blocks(lines)
   local blocks = {}
   local fence_open = nil
   for i, line in ipairs(lines) do
-    if line:match("^````") then
+    if line:match("^%s*````") then
       if fence_open then
         table.insert(blocks, { start = fence_open, stop = i })
         fence_open = nil
@@ -185,6 +210,11 @@ function M.process_tool_call(args)
 
   local adapter_opts = chat.adapter and chat.adapter.opts or {}
   local content, is_multiline = format_tool_message(tool_call, adapter_opts)
+  local is_sub = tool_call.parent_tool_use_id ~= nil
+
+  if is_sub and is_multiline then
+    content = prefix_subagent(content)
+  end
 
   if tool_call.status == "completed" then
     tools_cache[id] = nil
@@ -206,6 +236,9 @@ function M.process_tool_call(args)
 
     if is_multiline then
       local description = format_tool_description(tool_call)
+      if is_sub then
+        description = prefix_subagent_branch(description)
+      end
       update_summary_line({
         bufnr = bufnr,
         row = row,
@@ -234,7 +267,7 @@ function M.process_tool_call(args)
         entry.content_lines = inserted
       end
     else
-      local summary_text = content
+      local summary_text = is_sub and prefix_subagent_branch(content) or content
       local new_icon_id = update_summary_line({
         bufnr = bufnr,
         row = row,
@@ -257,6 +290,9 @@ function M.process_tool_call(args)
 
   if is_multiline then
     local description = format_tool_description(tool_call)
+    if is_sub then
+      description = prefix_subagent_branch(description)
+    end
     local line_number = chat:add_buf_message({
       role = require("codecompanion.config").constants.LLM_ROLE,
       content = description,
@@ -290,9 +326,10 @@ function M.process_tool_call(args)
     return
   end
 
+  local display_content = is_sub and prefix_subagent_branch(content) or content
   local line_number = chat:add_buf_message({
     role = require("codecompanion.config").constants.LLM_ROLE,
-    content = content,
+    content = display_content,
   }, {
     tools = { call_id = id },
     type = chat.MESSAGE_TYPES.TOOL_MESSAGE,
