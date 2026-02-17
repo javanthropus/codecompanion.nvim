@@ -28,16 +28,19 @@ function M.short_path(path, max_components)
 end
 
 ---Convert a raw tool name into a presentable display name.
----Names containing underscores are converted: replace "_" with " " and capitalize
----the first letter. Names without underscores are returned as-is.
+---Split on "_", title-case each word, join with spaces, and wrap in bold
+---markdown. Bash is a special case: displayed as "$" with no bold.
 ---@param name string
 ---@return string
 function M.friendly_name(name)
-  if not name:find("_") then
-    return name
+  if name == "Bash" then
+    return "$"
   end
-  local s = name:gsub("_", " ")
-  return s:sub(1, 1):upper() .. s:sub(2)
+  local words = {}
+  for word in name:gmatch("[^_]+") do
+    table.insert(words, word:sub(1, 1):upper() .. word:sub(2))
+  end
+  return "**" .. table.concat(words, " ") .. "**"
 end
 
 ---Truncate an array of lines to a maximum count, appending a notice if truncated.

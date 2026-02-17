@@ -53,7 +53,7 @@ function M.format_description(tool_call)
   local display = helpers.friendly_name(tool_call.name or "unknown")
   local pattern = tool_call.input and tool_call.input.pattern or ""
   if pattern ~= "" then
-    return string.format("%s: `%s`", display, pattern)
+    return string.format("%s `%s`", display, pattern)
   end
   return display
 end
@@ -77,7 +77,7 @@ function M.format_message(tool_call, opts)
   end
 
   if pattern ~= "" then
-    return string.format("%s: `%s`", display, pattern), false
+    return string.format("%s `%s`", display, pattern), false
   end
   return display, false
 end

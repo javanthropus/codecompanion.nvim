@@ -143,7 +143,7 @@ T["AmpHandler"]["tool display"]["process_tool_call renders edit_file diff as mul
     return {
       total_messages = #buffer_messages,
       initial_type = initial_msg and initial_msg.opts.type,
-      initial_has_pending = initial_msg and initial_msg.data.content:find("Edit file") ~= nil,
+      initial_has_pending = initial_msg and initial_msg.data.content:find("Edit File") ~= nil,
       buf_has_index = buf_text:find("Index:") ~= nil,
       buf_has_diff_markers = buf_text:find("%-Hello world") ~= nil,
       buf_has_backticks = buf_text:find("```") ~= nil,
@@ -235,6 +235,91 @@ T["AmpHandler"]["tool display"]["process_tool_call renders undo_edit diff as mul
   h.is_true(result.buf_has_backticks)
   h.is_true(result.buf_has_diff_markers)
   h.is_true(result.buf_has_index)
+end
+
+T["AmpHandler"]["tool display"]["process_tool_call shows only summary for unknown tools"] = function()
+  local result = child.lua([[
+    local chat = h.setup_chat_buffer({
+      adapters = {
+        amp = {
+          test_amp = {
+            name = "test_amp",
+            type = "amp",
+            roles = { llm = "assistant", user = "user" },
+            commands = { default = { "echo" } },
+            handlers = {
+              setup = function() return true end,
+              form_messages = function(a, m) return m end,
+            },
+          },
+        },
+      },
+    }, {
+      name = "test_amp",
+      config = {
+        name = "test_amp",
+        type = "amp",
+        roles = { llm = "assistant", user = "user" },
+        commands = { default = { "echo" } },
+        handlers = {
+          setup = function() return true end,
+          form_messages = function(a, m) return m end,
+        },
+      },
+    })
+
+    local AmpHandler = require("codecompanion.interactions.chat.amp.handler")
+    local handler = AmpHandler.new(chat)
+
+    local buffer_messages = {}
+    chat.add_buf_message = function(self, data, opts)
+      table.insert(buffer_messages, { data = data, opts = opts })
+      vim.bo[chat.bufnr].modifiable = true
+      local line_count = vim.api.nvim_buf_line_count(chat.bufnr)
+      vim.api.nvim_buf_set_lines(chat.bufnr, line_count, line_count, false, { data.content or "" })
+      vim.bo[chat.bufnr].modifiable = false
+      return line_count + 1
+    end
+
+    handler:handle_tool_call({
+      toolCallId = "toolu_ws_123",
+      name = "web_search",
+      input = { objective = "Find Neovim docs" },
+      status = "in_progress",
+    })
+
+    handler:handle_tool_update({
+      toolCallId = "toolu_ws_123",
+      content = { results = { { title = "Neovim", url = "https://neovim.io" } } },
+      status = "completed",
+    })
+
+    local all_lines = vim.api.nvim_buf_get_lines(chat.bufnr, 0, -1, false)
+    local buf_text = table.concat(all_lines, "\n")
+
+    local has_summary = false
+    for _, line in ipairs(all_lines) do
+      if line:find("Web Search") and line:find("Find Neovim docs") then
+        has_summary = true
+        break
+      end
+    end
+
+    return {
+      total_messages = #buffer_messages,
+      initial_type = buffer_messages[1] and buffer_messages[1].opts.type,
+      has_summary = has_summary,
+      buf_has_json_fence = buf_text:find("````json") ~= nil,
+      buf_has_result_content = buf_text:find("neovim%.io") ~= nil,
+    }
+  ]])
+
+  h.eq(1, result.total_messages)
+  h.eq("tool_message", result.initial_type)
+  h.is_true(result.has_summary)
+  -- Tool result content should NOT be rendered
+  h.eq(false, result.buf_has_json_fence)
+  h.eq(false, result.buf_has_result_content)
 end
 
 T["AmpHandler"]["tool display"]["tool call content is not included in handler output"] = function()
@@ -519,7 +604,7 @@ T["AmpHandler"]["tool display"]["process_tool_call renders Bash output as multil
     return {
       total_messages = #buffer_messages,
       initial_type = initial_msg and initial_msg.opts.type,
-      initial_has_bash = initial_msg and initial_msg.data.content:find("Bash") ~= nil,
+      initial_has_bash = initial_msg and initial_msg.data.content:find("%$") ~= nil,
       buf_has_total = buf_text:find("total 0") ~= nil,
       buf_has_backticks = buf_text:find("````") ~= nil,
     }
@@ -532,7 +617,7 @@ T["AmpHandler"]["tool display"]["process_tool_call renders Bash output as multil
   h.is_true(result.buf_has_backticks)
 end
 
-T["AmpHandler"]["tool display"]["process_tool_call renders Bash with empty output as cmd block"] = function()
+T["AmpHandler"]["tool display"]["process_tool_call renders Bash with empty output as summary line"] = function()
   local result = child.lua([[
     local chat = h.setup_chat_buffer({
       adapters = {
@@ -594,16 +679,16 @@ T["AmpHandler"]["tool display"]["process_tool_call renders Bash with empty outpu
 
     return {
       total_messages = #buffer_messages,
-      buf_has_bash = buf_text:find("Bash") ~= nil,
+      buf_has_dollar = buf_text:find("%$") ~= nil,
       buf_has_cmd = buf_text:find("touch /tmp/test") ~= nil,
-      buf_has_backticks = buf_text:find("````") ~= nil,
+      buf_has_no_fences = buf_text:find("````") == nil,
     }
   ]])
 
   h.eq(1, result.total_messages)
-  h.is_true(result.buf_has_bash)
+  h.is_true(result.buf_has_dollar)
   h.is_true(result.buf_has_cmd)
-  h.is_true(result.buf_has_backticks)
+  h.is_true(result.buf_has_no_fences)
 end
 
 T["AmpHandler"]["tool display"]["process_tool_call renders Grep results as multiline"] = function()

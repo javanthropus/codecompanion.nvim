@@ -41,7 +41,12 @@ end
 ---@param tool_call table
 ---@return string
 function M.format_description(tool_call)
-  return helpers.friendly_name(tool_call.name or "unknown")
+  local display = helpers.friendly_name(tool_call.name or "unknown")
+  local cmd = tool_call.input and tool_call.input.cmd or ""
+  if cmd ~= "" then
+    return display .. " " .. cmd
+  end
+  return display
 end
 
 ---Format tool call message for a Bash tool call.
@@ -50,22 +55,17 @@ end
 ---@return string content
 ---@return boolean is_multiline
 function M.format_message(tool_call, opts)
-  local display = helpers.friendly_name(tool_call.name or "unknown")
   local status = tool_call.status or "in_progress"
   local max_lines = opts and opts.tool_output_max_lines or nil
-  local cmd = tool_call.input and tool_call.input.cmd or ""
 
-  if cmd ~= "" then
-    local cmd_block = "````sh\n" .. cmd .. "\n````\n"
-    if status == "completed" then
-      local output = tool_call.content and extract_bash_output(tool_call.content, max_lines)
-      if output then
-        return cmd_block .. output, true
-      end
+  if status == "completed" then
+    local output = tool_call.content and extract_bash_output(tool_call.content, max_lines)
+    if output then
+      return output, true
     end
-    return cmd_block, true
   end
-  return display, false
+
+  return M.format_description(tool_call), false
 end
 
 return M

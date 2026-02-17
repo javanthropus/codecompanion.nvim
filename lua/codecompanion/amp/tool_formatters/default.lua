@@ -12,6 +12,26 @@ local helpers = require("codecompanion.amp.tool_formatters.helpers")
 
 local M = {}
 
+---Extract a short summary from a tool call's input parameters.
+---Checks common descriptive field names and returns the first non-empty value,
+---truncated to a single line of at most 100 characters.
+---@param input table
+---@return string|nil
+local function summarize_input(input)
+  local candidates = { "description", "query", "objective", "url", "path", "pattern", "prompt" }
+  for _, key in ipairs(candidates) do
+    local val = input[key]
+    if type(val) == "string" and val ~= "" then
+      local first_line = val:match("^([^\n]+)") or val
+      if #first_line > 100 then
+        first_line = first_line:sub(1, 100) .. "..."
+      end
+      return first_line
+    end
+  end
+  return nil
+end
+
 ---Format the descriptive text for a Read, Task, or unknown tool call.
 ---@param tool_call table
 ---@return string
@@ -23,7 +43,7 @@ function M.format_description(tool_call)
     local file_path = tool_call.input and tool_call.input.path or ""
     local display_path = file_path ~= "" and helpers.short_path(file_path) or ""
     if display_path ~= "" then
-      return string.format("%s: %s", display, display_path)
+      return string.format("%s %s", display, display_path)
     end
   end
 
@@ -34,7 +54,14 @@ function M.format_description(tool_call)
       if #first_line > 100 then
         first_line = first_line:sub(1, 100) .. "..."
       end
-      return string.format("%s: %s", display, first_line)
+      return string.format("%s %s", display, first_line)
+    end
+  end
+
+  if tool_call.input and type(tool_call.input) == "table" then
+    local summary = summarize_input(tool_call.input)
+    if summary then
+      return string.format("%s %s", display, summary)
     end
   end
 
@@ -54,7 +81,7 @@ function M.format_message(tool_call, opts)
     local file_path = tool_call.input and tool_call.input.path or ""
     local display_path = file_path ~= "" and helpers.short_path(file_path) or ""
     if display_path ~= "" then
-      return string.format("%s: %s", display, display_path), false
+      return string.format("%s %s", display, display_path), false
     end
     return display, false
   end
@@ -66,30 +93,18 @@ function M.format_message(tool_call, opts)
       if #description > 100 then
         description = description:sub(1, 100) .. "..."
       end
-      return string.format("%s: %s", display, description), false
+      return string.format("%s %s", display, description), false
     elseif prompt ~= "" then
       local summary = prompt:match("^([^\n]+)")
       if summary and #summary > 100 then
         summary = summary:sub(1, 100) .. "..."
       end
-      return string.format("%s: %s", display, summary or prompt:sub(1, 100)), false
+      return string.format("%s %s", display, summary or prompt:sub(1, 100)), false
     end
     return display, false
   end
 
-  local msg = display
-
-  if tool_call.content and tool_call.content ~= "" then
-    local content_str = type(tool_call.content) == "string" and tool_call.content or ""
-    if content_str ~= "" then
-      if #content_str > 100 then
-        content_str = content_str:sub(1, 100) .. "..."
-      end
-      msg = msg .. ": " .. content_str
-    end
-  end
-
-  return msg, false
+  return M.format_description(tool_call), false
 end
 
 return M
