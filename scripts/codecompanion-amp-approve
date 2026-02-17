@@ -6,6 +6,9 @@ Amp invokes this script when a tool call needs approval. It connects to
 the parent Neovim instance (via the $NVIM socket) and shows a confirmation
 dialog to the user.
 
+Uses a 2-phase begin/poll protocol to avoid blocking Neovim's RPC handler
+with a modal dialog, which would prevent the dialog from rendering.
+
 Environment variables set by Amp:
   AGENT_TOOL_NAME  - Name of the tool being invoked (e.g. "Bash")
   AMP_THREAD_ID    - Current thread ID
@@ -22,9 +25,38 @@ Exit codes:
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
+import time
+
+
+MAX_ARG_VALUE_LEN = 200
+
+PROMPT_FIELDS = {
+    "Bash": ["cmd"],
+    "edit_file": ["path"],
+    "create_file": ["path"],
+    "undo_edit": ["path"],
+    "delete_file": ["path"],
+}
+
+log = logging.getLogger("codecompanion-amp-approve")
+
+
+def setup_logging():
+    log_path = os.path.join(
+        os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "codecompanion",
+        "amp-approve.log",
+    )
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    logging.basicConfig(
+        filename=log_path,
+        level=logging.DEBUG,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
 
 
 def to_viml_string(s):
@@ -37,52 +69,164 @@ def to_viml_string(s):
     return '"' + s + '"'
 
 
+def trim_payload(tool_name, payload):
+    """Strip large fields that aren't needed for the approval prompt."""
+    if not isinstance(payload, dict):
+        return payload
+
+    fields = PROMPT_FIELDS.get(tool_name)
+    if fields is not None:
+        return {k: payload[k] for k in fields if k in payload}
+
+    trimmed = {}
+    for k, v in payload.items():
+        if isinstance(v, str) and len(v) > MAX_ARG_VALUE_LEN:
+            trimmed[k] = v[:MAX_ARG_VALUE_LEN]
+        else:
+            trimmed[k] = v
+    return trimmed
+
+
+def remote_expr(nvim_socket, expr):
+    """Evaluate an expression in the remote Neovim instance."""
+    return subprocess.run(
+        ["nvim", "--server", nvim_socket, "--remote-expr", expr],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+
+def exit_with(code, reason=""):
+    log.info("Exiting with code %d%s", code, ": " + reason if reason else "")
+    sys.exit(code)
+
+
 def main():
+    setup_logging()
+
     tool_name = os.environ.get("AGENT_TOOL_NAME", "")
     nvim_socket = os.environ.get("NVIM", "")
 
-    if not nvim_socket:
-        sys.exit(2)
-
-    try:
-        payload = json.loads(sys.stdin.read())
-    except (json.JSONDecodeError, ValueError):
-        payload = {}
-
-    json_payload = json.dumps(
-        {"tool": tool_name, "args": payload}, separators=(",", ":")
+    log.info(
+        "Invoked: tool=%s nvim_socket=%s pid=%d argv=%s",
+        tool_name,
+        nvim_socket,
+        os.getpid(),
+        sys.argv,
     )
 
-    expr = (
+    # Log all env vars that might be relevant for debugging
+    relevant_prefixes = ("AGENT", "AMP", "NVIM", "VIM", "PATH")
+    relevant_env = {
+        k: v
+        for k, v in sorted(os.environ.items())
+        if any(k.startswith(p) or k == p for p in relevant_prefixes)
+    }
+    log.debug("Relevant env vars: %s", json.dumps(relevant_env, indent=2))
+
+    if not nvim_socket:
+        exit_with(2, "NVIM env var not set")
+
+    try:
+        stdin_data = sys.stdin.read()
+        payload = json.loads(stdin_data)
+        log.debug("Stdin payload keys: %s", list(payload.keys()) if isinstance(payload, dict) else type(payload).__name__)
+    except (json.JSONDecodeError, ValueError) as exc:
+        log.warning("Failed to parse stdin: %s", exc)
+        payload = {}
+
+    trimmed = trim_payload(tool_name, payload)
+    json_payload = json.dumps(
+        {"tool": tool_name, "args": trimmed}, separators=(",", ":")
+    )
+    log.debug("Trimmed payload (%d bytes): %s", len(json_payload), json_payload[:500])
+
+    # Phase 1: begin — schedule the approval dialog and get a request ID
+    begin_expr = (
         "luaeval("
-        + "\"require('codecompanion.amp.approvals').request(vim.json.decode(_A))\","
+        + "\"require('codecompanion.amp.approvals').begin(vim.json.decode(_A))\","
         + to_viml_string(json_payload)
         + ")"
     )
+    log.debug("Begin expr (%d bytes): %s", len(begin_expr), begin_expr[:300])
 
     try:
-        result = subprocess.run(
-            ["nvim", "--server", nvim_socket, "--remote-expr", expr],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
+        result = remote_expr(nvim_socket, begin_expr)
     except subprocess.TimeoutExpired:
-        sys.exit(2)
+        exit_with(2, "begin remote-expr timed out")
     except FileNotFoundError:
-        sys.exit(1)
-    except OSError:
-        sys.exit(1)
+        exit_with(1, "nvim binary not found")
+    except OSError as exc:
+        exit_with(1, "begin OSError: " + str(exc))
+
+    log.debug(
+        "Begin result: returncode=%d stdout=%r stderr=%r",
+        result.returncode,
+        result.stdout.strip(),
+        result.stderr.strip(),
+    )
 
     if result.returncode != 0:
-        sys.exit(1)
+        exit_with(1, "begin remote-expr failed (returncode=%d)" % result.returncode)
 
     try:
-        exit_code = int(result.stdout.strip())
+        request_id = int(result.stdout.strip())
     except (ValueError, TypeError):
-        sys.exit(1)
+        exit_with(1, "begin returned non-integer: %r" % result.stdout.strip())
 
-    sys.exit(exit_code)
+    if request_id < 0:
+        exit_with(1, "begin returned invalid id: %d" % request_id)
+
+    log.info("Begin succeeded: request_id=%d", request_id)
+
+    # Phase 2: poll — wait for the user to respond
+    poll_expr = (
+        "luaeval("
+        + "\"require('codecompanion.amp.approvals').poll(_A)\","
+        + str(request_id)
+        + ")"
+    )
+
+    deadline = time.monotonic() + 300
+    poll_count = 0
+    while time.monotonic() < deadline:
+        try:
+            result = remote_expr(nvim_socket, poll_expr)
+        except subprocess.TimeoutExpired:
+            exit_with(2, "poll remote-expr timed out (poll #%d)" % poll_count)
+        except (FileNotFoundError, OSError) as exc:
+            exit_with(1, "poll error (poll #%d): %s" % (poll_count, exc))
+
+        if result.returncode != 0:
+            exit_with(
+                1,
+                "poll remote-expr failed (poll #%d, returncode=%d, stderr=%r)"
+                % (poll_count, result.returncode, result.stderr.strip()),
+            )
+
+        try:
+            exit_code = int(result.stdout.strip())
+        except (ValueError, TypeError):
+            exit_with(
+                1,
+                "poll returned non-integer (poll #%d): %r"
+                % (poll_count, result.stdout.strip()),
+            )
+
+        if exit_code != -1:
+            log.info(
+                "Poll resolved: exit_code=%d after %d polls", exit_code, poll_count
+            )
+            sys.exit(exit_code)
+
+        poll_count += 1
+        if poll_count <= 3 or poll_count % 50 == 0:
+            log.debug("Poll #%d: still pending", poll_count)
+
+        time.sleep(0.1)
+
+    exit_with(2, "timed out after %d polls" % poll_count)
 
 
 if __name__ == "__main__":

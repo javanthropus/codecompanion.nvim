@@ -13,6 +13,7 @@
 --]]
 
 local PromptBuilder = require("codecompanion.amp.prompt_builder")
+local approvals = require("codecompanion.amp.approvals")
 local log = require("codecompanion.utils.log")
 local process = require("codecompanion.amp.process")
 local settings = require("codecompanion.amp.settings")
@@ -239,6 +240,7 @@ function Connection:disconnect()
 
   settings.cleanup(self._state.settings_file)
   self._state.settings_file = nil
+  approvals.cleanup_stale()
 end
 
 ---Initiate a prompt

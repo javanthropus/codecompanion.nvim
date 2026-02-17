@@ -339,6 +339,7 @@ function M.handle_process_exit(args)
 
   settings.cleanup(connection._state.settings_file)
   connection._state.settings_file = nil
+  require("codecompanion.amp.approvals").cleanup_stale()
 
   if code ~= 0 then
     connection:_finalize_prompt({
