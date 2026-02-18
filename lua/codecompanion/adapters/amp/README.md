@@ -9,8 +9,9 @@ The Amp adapter integrates [Amp](https://ampcode.com) CLI with CodeCompanion.nvi
 - **Thread history restoration**: When switching threads, previous messages, tool calls, and diffs are replayed into the chat buffer
 - **Automatic handoff**: When context limit is reached, automatically creates a new thread with context
 - **Tool result output**: Bash output, Grep matches, and edit diffs are rendered inline with truncation and folding
-- **Command approval**: Bash commands requiring approval are delegated to a Neovim confirmation dialog
-- **Token usage display**: Shows context usage as "X% of Y" after each response
+- **Command approval**: Tool calls requiring approval trigger a non-blocking floating window (Allow / Session / Reject)
+- **Token usage display**: Shows context usage as "X% of Y" after each response, with agent mode indicator
+- **Agent mode**: Set and display the Amp agent mode (`smart`, `rush`, `deep`, `free`)
 
 ## Configuration
 
@@ -39,9 +40,11 @@ The Amp adapter accepts the following options via `opts`:
 |--------|---------|-------------|
 | `vision` | `true` | Enable image/vision support |
 | `allow_resume_other_user_threads` | `false` | Allow resuming threads created in different contexts (e.g., CLI vs plugin) |
-| `approve_commands` | `true` | Show a Neovim confirmation dialog for Bash commands that require approval |
+| `approve_commands` | `true` | Show a non-blocking floating window for tool calls that require approval |
 | `tool_output_max_lines` | `200` | Maximum lines to display from tool output (Bash, Grep, etc.) |
 | `tool_output_tail_lines` | `15` | Number of trailing lines visible outside the fold |
+| `mode` | `nil` | Agent mode: `"smart"`, `"rush"`, `"deep"`, or `"free"` (`nil` = Amp default) |
+| `show_mode` | `true` | Display the current agent mode in the token count area |
 
 ```lua
 require("codecompanion").setup({
@@ -53,6 +56,8 @@ require("codecompanion").setup({
             approve_commands = true,
             tool_output_max_lines = 200,
             tool_output_tail_lines = 15,
+            mode = nil,       -- "smart", "rush", "deep", "free", or nil for Amp default
+            show_mode = true, -- show agent mode in token count area
           },
         })
       end,
@@ -65,7 +70,7 @@ require("codecompanion").setup({
 
 The adapter provides two command variants:
 
-- **`default`** — Runs Amp with delegate approval for Bash commands. When Amp needs to run a shell command that requires permission, a Neovim confirmation dialog appears with three choices: Allow, Allow for Session, or Reject. "Allow for Session" remembers the exact command so it won't prompt again. To clear all session approvals, call:
+- **`default`** — Runs Amp with delegate approval for tool calls. When Amp needs to execute a tool that requires permission, a non-blocking floating window appears with three choices: Allow, Session, or Reject. "Session" remembers the exact command or file path so it won't prompt again. To clear all session approvals, call:
 
     ```lua
     require("codecompanion.amp.approvals").reset()
@@ -120,10 +125,10 @@ require("codecompanion").setup({
   display = {
     chat = {
       show_token_count = true,
-      token_count = function(tokens, adapter)
+      token_count = function(tokens, adapter, bufnr)
         if adapter and adapter.type == "amp" then
           -- Access detailed Amp usage data
-          local chat = require("codecompanion").buf_get_chat()
+          local chat = require("codecompanion").buf_get_chat(bufnr)
           if chat and chat.ui and chat.ui.amp_usage then
             local usage = chat.ui.amp_usage
             -- Available fields:
@@ -151,9 +156,9 @@ require("codecompanion").setup({
 #### Example: Detailed Token Display
 
 ```lua
-token_count = function(tokens, adapter)
+token_count = function(tokens, adapter, bufnr)
   if adapter and adapter.type == "amp" then
-    local chat = require("codecompanion").buf_get_chat()
+    local chat = require("codecompanion").buf_get_chat(bufnr)
     if chat and chat.ui and chat.ui.amp_usage then
       local u = chat.ui.amp_usage
       local total = (u.input_tokens or 0) +
