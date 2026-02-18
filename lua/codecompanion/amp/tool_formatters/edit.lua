@@ -4,7 +4,7 @@
     Author:     Jeremy Bopp
 -------------------------------------------------------------------------------
     Description:
-      Formatter for edit_file, undo_edit, and create_file tool calls.
+      Formatter for edit_file and undo_edit tool calls.
 ===============================================================================
 --]]
 
@@ -37,7 +37,7 @@ local function extract_edit_diff(content)
   return raw
 end
 
----Format the descriptive text for an edit/create tool call.
+---Format the descriptive text for an edit tool call.
 ---@param tool_call table
 ---@return string
 function M.format_description(tool_call)
@@ -51,36 +51,24 @@ function M.format_description(tool_call)
   return display
 end
 
----Format tool call message for an edit/create tool call.
+---Format tool call message for an edit tool call.
 ---@param tool_call table
 ---@param opts? table Adapter opts containing tool_output_max_lines
 ---@return string content
 ---@return boolean is_multiline
 function M.format_message(tool_call, opts)
-  local name = tool_call.name or "unknown"
-  local display = helpers.friendly_name(name)
-  local status = tool_call.status or "in_progress"
-
-  if name == "edit_file" or name == "undo_edit" then
-    local file_path = tool_call.input and tool_call.input.path or ""
-    local display_path = file_path ~= "" and helpers.short_path(file_path) or ""
-
-    if status == "completed" and tool_call.content then
-      local diff = extract_edit_diff(tool_call.content)
-      if diff then
-        return diff, true
-      end
-    end
-
-    if display_path ~= "" then
-      return string.format("%s %s", display, display_path), false
-    end
-    return display, false
-  end
-
-  -- create_file
+  local display = helpers.friendly_name(tool_call.name or "unknown")
   local file_path = tool_call.input and tool_call.input.path or ""
   local display_path = file_path ~= "" and helpers.short_path(file_path) or ""
+  local status = tool_call.status or "in_progress"
+
+  if status == "completed" and tool_call.content then
+    local diff = extract_edit_diff(tool_call.content)
+    if diff then
+      return diff, true
+    end
+  end
+
   if display_path ~= "" then
     return string.format("%s %s", display, display_path), false
   end

@@ -334,6 +334,64 @@ T["edit"]["format_description"]["uses bold name with path"] = function()
 end
 
 -- =============================================================================
+-- create_file formatter
+-- =============================================================================
+T["create_file"] = new_set()
+T["create_file"]["format_description"] = new_set()
+
+T["create_file"]["format_description"]["uses bold name with path"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.create_file")
+    return fmt.format_description({ name = "create_file", input = { path = "/home/user/src/main.lua" } })
+  ]])
+  h.eq("**Create File** .../user/src/main.lua", result)
+end
+
+T["create_file"]["format_message"] = new_set()
+
+T["create_file"]["format_message"]["shows content in fenced block with language"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.create_file")
+    local content, is_multiline = fmt.format_message({
+      name = "create_file",
+      status = "in_progress",
+      input = { path = "/home/user/src/main.lua", content = "local M = {}\nreturn M\n" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("````lua\nlocal M = {}\nreturn M\n````\n", result.content)
+  h.eq(true, result.is_multiline)
+end
+
+T["create_file"]["format_message"]["shows content without language when no extension"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.create_file")
+    local content, is_multiline = fmt.format_message({
+      name = "create_file",
+      status = "in_progress",
+      input = { path = "/home/user/Makefile", content = "all:\n\techo hello\n" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("````\nall:\n\techo hello\n````\n", result.content)
+  h.eq(true, result.is_multiline)
+end
+
+T["create_file"]["format_message"]["falls back to path display when no content"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.create_file")
+    local content, is_multiline = fmt.format_message({
+      name = "create_file",
+      status = "in_progress",
+      input = { path = "/home/user/src/main.lua" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("**Create File** .../user/src/main.lua", result.content)
+  h.eq(false, result.is_multiline)
+end
+
+-- =============================================================================
 -- grep formatter
 -- =============================================================================
 T["grep"] = new_set()

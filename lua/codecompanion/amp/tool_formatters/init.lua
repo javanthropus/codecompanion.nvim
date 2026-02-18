@@ -15,7 +15,7 @@ local M = {}
 local formatters = {
   edit_file = require("codecompanion.amp.tool_formatters.edit"),
   undo_edit = require("codecompanion.amp.tool_formatters.edit"),
-  create_file = require("codecompanion.amp.tool_formatters.edit"),
+  create_file = require("codecompanion.amp.tool_formatters.create_file"),
   Bash = require("codecompanion.amp.tool_formatters.bash"),
   Grep = require("codecompanion.amp.tool_formatters.grep"),
 }
