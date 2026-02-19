@@ -46,7 +46,7 @@ function M.format_description(tool_call)
   local file_path = tool_call.input and tool_call.input.path or ""
   local display_path = file_path ~= "" and helpers.short_path(file_path) or ""
   if display_path ~= "" then
-    return string.format("%s %s", display, display_path)
+    return string.format("%s `%s`", display, display_path)
   end
   return display
 end
@@ -70,7 +70,7 @@ function M.format_message(tool_call, opts)
   end
 
   if display_path ~= "" then
-    return string.format("%s %s", display, display_path), false
+    return string.format("%s `%s`", display, display_path), false
   end
   return display, false
 end

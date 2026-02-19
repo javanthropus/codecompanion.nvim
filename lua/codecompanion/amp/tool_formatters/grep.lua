@@ -46,14 +46,29 @@ local function extract_grep_output(content, max_lines)
   return result
 end
 
+---Build a summary string from pattern and path inputs.
+---@param input table
+---@return string|nil
+local function grep_summary(input)
+  local pattern = input.pattern or ""
+  if pattern == "" then
+    return nil
+  end
+  local path = input.path or ""
+  if path ~= "" then
+    return string.format("`%s` in `%s`", pattern, helpers.short_path(path))
+  end
+  return string.format("`%s`", pattern)
+end
+
 ---Format the descriptive text for a Grep tool call.
 ---@param tool_call table
 ---@return string
 function M.format_description(tool_call)
   local display = helpers.friendly_name(tool_call.name or "unknown")
-  local pattern = tool_call.input and tool_call.input.pattern or ""
-  if pattern ~= "" then
-    return string.format("%s `%s`", display, pattern)
+  local summary = tool_call.input and grep_summary(tool_call.input) or nil
+  if summary then
+    return string.format("%s %s", display, summary)
   end
   return display
 end
@@ -64,10 +79,8 @@ end
 ---@return string content
 ---@return boolean is_multiline
 function M.format_message(tool_call, opts)
-  local display = helpers.friendly_name(tool_call.name or "unknown")
   local status = tool_call.status or "in_progress"
   local max_lines = opts and opts.tool_output_max_lines or nil
-  local pattern = tool_call.input and tool_call.input.pattern or ""
 
   if status == "completed" and tool_call.content then
     local output = extract_grep_output(tool_call.content, max_lines)
@@ -76,10 +89,7 @@ function M.format_message(tool_call, opts)
     end
   end
 
-  if pattern ~= "" then
-    return string.format("%s `%s`", display, pattern), false
-  end
-  return display, false
+  return M.format_description(tool_call), false
 end
 
 return M

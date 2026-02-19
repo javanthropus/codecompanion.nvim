@@ -68,22 +68,6 @@ T["default"]["format_description"]["returns friendly name for unknown tool with 
   h.eq("**Web Search**", result)
 end
 
-T["default"]["format_description"]["shows path for Read tool"] = function()
-  local result = child.lua([[
-    local fmt = require("codecompanion.amp.tool_formatters.default")
-    return fmt.format_description({ name = "Read", input = { path = "/home/user/project/src/main.lua" } })
-  ]])
-  h.eq("**Read** .../project/src/main.lua", result)
-end
-
-T["default"]["format_description"]["shows description for Task tool"] = function()
-  local result = child.lua([[
-    local fmt = require("codecompanion.amp.tool_formatters.default")
-    return fmt.format_description({ name = "Task", input = { description = "Run the linter" } })
-  ]])
-  h.eq("**Task** Run the linter", result)
-end
-
 T["default"]["format_description"]["extracts summary from input for unknown tools"] = function()
   local result = child.lua([[
     local fmt = require("codecompanion.amp.tool_formatters.default")
@@ -222,23 +206,78 @@ T["default"]["format_message"]["falls back to friendly name when no input summar
   h.eq(false, result.is_multiline)
 end
 
--- Existing Read/Task behavior should be preserved
-T["default"]["format_message"]["Read tool shows path"] = function()
+-- =============================================================================
+-- read formatter
+-- =============================================================================
+T["read"] = new_set()
+T["read"]["format_description"] = new_set()
+
+T["read"]["format_description"]["shows path in backticks"] = function()
   local result = child.lua([[
-    local fmt = require("codecompanion.amp.tool_formatters.default")
+    local fmt = require("codecompanion.amp.tool_formatters.read")
+    return fmt.format_description({ name = "Read", input = { path = "/home/user/project/src/main.lua" } })
+  ]])
+  h.eq("**Read** `.../project/src/main.lua`", result)
+end
+
+T["read"]["format_description"]["falls back to name only with no path"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.read")
+    return fmt.format_description({ name = "Read", input = {} })
+  ]])
+  h.eq("**Read**", result)
+end
+
+T["read"]["format_message"] = new_set()
+
+T["read"]["format_message"]["shows path in backticks"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.read")
     local content, is_multiline = fmt.format_message({
       name = "Read",
       input = { path = "/home/user/project/src/main.lua" },
     })
     return { content = content, is_multiline = is_multiline }
   ]])
-  h.eq("**Read** .../project/src/main.lua", result.content)
+  h.eq("**Read** `.../project/src/main.lua`", result.content)
   h.eq(false, result.is_multiline)
 end
 
-T["default"]["format_message"]["Task tool shows description"] = function()
+-- =============================================================================
+-- task formatter
+-- =============================================================================
+T["task"] = new_set()
+T["task"]["format_description"] = new_set()
+
+T["task"]["format_description"]["shows description"] = function()
   local result = child.lua([[
-    local fmt = require("codecompanion.amp.tool_formatters.default")
+    local fmt = require("codecompanion.amp.tool_formatters.task")
+    return fmt.format_description({ name = "Task", input = { description = "Run the linter" } })
+  ]])
+  h.eq("**Task** Run the linter", result)
+end
+
+T["task"]["format_description"]["falls back to prompt when no description"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.task")
+    return fmt.format_description({ name = "Task", input = { prompt = "Check all test files" } })
+  ]])
+  h.eq("**Task** Check all test files", result)
+end
+
+T["task"]["format_description"]["falls back to name only with no input"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.task")
+    return fmt.format_description({ name = "Task", input = {} })
+  ]])
+  h.eq("**Task**", result)
+end
+
+T["task"]["format_message"] = new_set()
+
+T["task"]["format_message"]["shows description"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.task")
     local content, is_multiline = fmt.format_message({
       name = "Task",
       input = { description = "Run tests" },
@@ -330,7 +369,7 @@ T["edit"]["format_description"]["uses bold name with path"] = function()
     local fmt = require("codecompanion.amp.tool_formatters.edit")
     return fmt.format_description({ name = "edit_file", input = { path = "/home/user/src/main.lua" } })
   ]])
-  h.eq("**Edit File** .../user/src/main.lua", result)
+  h.eq("**Edit File** `.../user/src/main.lua`", result)
 end
 
 -- =============================================================================
@@ -344,7 +383,7 @@ T["create_file"]["format_description"]["uses bold name with path"] = function()
     local fmt = require("codecompanion.amp.tool_formatters.create_file")
     return fmt.format_description({ name = "create_file", input = { path = "/home/user/src/main.lua" } })
   ]])
-  h.eq("**Create File** .../user/src/main.lua", result)
+  h.eq("**Create File** `.../user/src/main.lua`", result)
 end
 
 T["create_file"]["format_message"] = new_set()
@@ -387,7 +426,7 @@ T["create_file"]["format_message"]["falls back to path display when no content"]
     })
     return { content = content, is_multiline = is_multiline }
   ]])
-  h.eq("**Create File** .../user/src/main.lua", result.content)
+  h.eq("**Create File** `.../user/src/main.lua`", result.content)
   h.eq(false, result.is_multiline)
 end
 
@@ -403,6 +442,184 @@ T["grep"]["format_description"]["uses bold name with pattern"] = function()
     return fmt.format_description({ name = "Grep", input = { pattern = "TODO" } })
   ]])
   h.eq("**Grep** `TODO`", result)
+end
+
+T["grep"]["format_description"]["includes path when provided"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.grep")
+    return fmt.format_description({ name = "Grep", input = { pattern = "TODO", path = "/home/user/project/src" } })
+  ]])
+  h.eq("**Grep** `TODO` in `.../user/project/src`", result)
+end
+
+T["grep"]["format_description"]["falls back to name only with no pattern"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.grep")
+    return fmt.format_description({ name = "Grep", input = {} })
+  ]])
+  h.eq("**Grep**", result)
+end
+
+T["grep"]["format_message"] = new_set()
+
+T["grep"]["format_message"]["returns description with path when in progress"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.grep")
+    local content, is_multiline = fmt.format_message({
+      name = "Grep",
+      status = "in_progress",
+      input = { pattern = "require", path = "/home/user/project/lua" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("**Grep** `require` in `.../user/project/lua`", result.content)
+  h.eq(false, result.is_multiline)
+end
+
+-- =============================================================================
+-- glob formatter
+-- =============================================================================
+T["glob"] = new_set()
+T["glob"]["format_description"] = new_set()
+
+T["glob"]["format_description"]["shows file pattern"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.glob")
+    return fmt.format_description({ name = "glob", input = { filePattern = "**/*.lua" } })
+  ]])
+  h.eq("**Glob** `**/*.lua`", result)
+end
+
+T["glob"]["format_description"]["falls back to name only with no pattern"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.glob")
+    return fmt.format_description({ name = "glob", input = {} })
+  ]])
+  h.eq("**Glob**", result)
+end
+
+T["glob"]["format_message"] = new_set()
+
+T["glob"]["format_message"]["returns description when in progress"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.glob")
+    local content, is_multiline = fmt.format_message({
+      name = "glob",
+      status = "in_progress",
+      input = { filePattern = "src/**/*.ts" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("**Glob** `src/**/*.ts`", result.content)
+  h.eq(false, result.is_multiline)
+end
+
+-- =============================================================================
+-- mcp formatter
+-- =============================================================================
+T["mcp"] = new_set()
+T["mcp"]["format_description"] = new_set()
+
+T["mcp"]["format_description"]["shows server and tool name with JSON input"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    return fmt.format_description({ name = "mcp__mcp_atlassian__jira_search", input = { jql = "assignee = currentUser()" } })
+  ]])
+  h.eq('**MCP mcp_atlassian: Jira Search** {"jql":"assignee = currentUser()"}', result)
+end
+
+T["mcp"]["format_description"]["shows full tool name when pattern has no server separator"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    return fmt.format_description({ name = "mcp__solo_tool" })
+  ]])
+  h.eq("**MCP Mcp Solo Tool**", result)
+end
+
+T["mcp"]["format_description"]["shows full JSON input with multiple fields"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    return fmt.format_description({ name = "mcp__server__search", input = { query = "test", limit = 10 } })
+  ]])
+  h.expect_match(result, "^%*%*MCP server: Search%*%*")
+  h.expect_match(result, '"query":"test"')
+  h.expect_match(result, '"limit":10')
+end
+
+T["mcp"]["format_description"]["truncates long JSON input"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    local long_query = string.rep("x", 100)
+    return fmt.format_description({ name = "mcp__server__search", input = { query = long_query } })
+  ]])
+  h.expect_match(result, "^%*%*MCP server: Search%*%*")
+  h.expect_match(result, "%.%.%.$")
+end
+
+T["mcp"]["format_description"]["shows only name for empty input"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    return fmt.format_description({ name = "mcp__server__tool", input = {} })
+  ]])
+  h.eq("**MCP server: Tool**", result)
+end
+
+T["mcp"]["format_message"] = new_set()
+
+T["mcp"]["format_message"]["shows result text blocks in fenced block"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    local content, is_multiline = fmt.format_message({
+      name = "mcp__server__tool",
+      status = "completed",
+      content = { { type = "text", text = "line 1\nline 2" } },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("````\nline 1\nline 2\n````\n", result.content)
+  h.eq(true, result.is_multiline)
+end
+
+T["mcp"]["format_message"]["shows plain string result in fenced block"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    local content, is_multiline = fmt.format_message({
+      name = "mcp__server__tool",
+      status = "completed",
+      content = "plain result",
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("````\nplain result\n````\n", result.content)
+  h.eq(true, result.is_multiline)
+end
+
+T["mcp"]["format_message"]["falls back to description when in progress"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    local content, is_multiline = fmt.format_message({
+      name = "mcp__mcp_atlassian__jira_search",
+      status = "in_progress",
+      input = { jql = "project = TEST" },
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq('**MCP mcp_atlassian: Jira Search** {"jql":"project = TEST"}', result.content)
+  h.eq(false, result.is_multiline)
+end
+
+T["mcp"]["format_message"]["falls back to description when result is empty"] = function()
+  local result = child.lua([[
+    local fmt = require("codecompanion.amp.tool_formatters.mcp")
+    local content, is_multiline = fmt.format_message({
+      name = "mcp__server__tool",
+      status = "completed",
+      content = {},
+    })
+    return { content = content, is_multiline = is_multiline }
+  ]])
+  h.eq("**MCP server: Tool**", result.content)
+  h.eq(false, result.is_multiline)
 end
 
 -- =============================================================================
@@ -424,6 +641,14 @@ T["registry"]["dispatches known tools to their specific formatter"] = function()
     return fmts.format_description({ name = "Grep", input = { pattern = "TODO" } })
   ]])
   h.eq("**Grep** `TODO`", result)
+end
+
+T["registry"]["dispatches mcp tools to mcp formatter"] = function()
+  local result = child.lua([[
+    local fmts = require("codecompanion.amp.tool_formatters")
+    return fmts.format_description({ name = "mcp__mcp_atlassian__jira_search", input = { jql = "project = TEST" } })
+  ]])
+  h.eq('**MCP mcp_atlassian: Jira Search** {"jql":"project = TEST"}', result)
 end
 
 return T

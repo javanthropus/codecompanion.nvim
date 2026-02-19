@@ -18,15 +18,25 @@ local formatters = {
   create_file = require("codecompanion.amp.tool_formatters.create_file"),
   Bash = require("codecompanion.amp.tool_formatters.bash"),
   Grep = require("codecompanion.amp.tool_formatters.grep"),
+  glob = require("codecompanion.amp.tool_formatters.glob"),
+  Read = require("codecompanion.amp.tool_formatters.read"),
+  Task = require("codecompanion.amp.tool_formatters.task"),
 }
 
 local default_formatter = require("codecompanion.amp.tool_formatters.default")
+local mcp_formatter = require("codecompanion.amp.tool_formatters.mcp")
 
 ---Get the formatter module for a given tool name.
 ---@param name string
 ---@return table
 local function get_formatter(name)
-  return formatters[name] or default_formatter
+  if formatters[name] then
+    return formatters[name]
+  end
+  if name:sub(1, 5) == "mcp__" then
+    return mcp_formatter
+  end
+  return default_formatter
 end
 
 ---Format the descriptive text for a tool call (name + relevant details, no icon).
